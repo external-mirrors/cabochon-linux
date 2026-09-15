@@ -868,7 +868,7 @@ int vcp_wdt_irq_init(struct mtk_vcp_device *vcp)
 	int ret;
 
 	ret = devm_request_irq(vcp->dev, platform_get_irq(vcp->pdev, 0),
-			       vcp_irq_handler, IRQF_ONESHOT,
+			       vcp_irq_handler, 0,
 			       vcp->pdev->name, vcp);
 	if (ret)
 		dev_err_probe(vcp->dev, ret, "failed to request wdt irq\n");
