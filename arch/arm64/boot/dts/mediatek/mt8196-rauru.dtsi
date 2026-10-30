@@ -285,6 +285,11 @@
 	status = "okay";
 };
 
+/* Not in any display path */
+&dither1 {
+	status = "disabled";
+};
+
 &dl_in_relay1_2 {
 	remote-endpoint = <&dsc0_in>;
 };
@@ -352,8 +357,8 @@
 			#size-cells = <0>;
 			reg = <0>;
 
-			disp1_dp_intf1_in: endpoint@2 {
-				reg = <2>;
+			disp1_dp_intf1_in: endpoint@3 {
+				reg = <3>;
 				remote-endpoint = <&dsc1_out>;
 			};
 		};
@@ -363,8 +368,8 @@
 			#size-cells = <0>;
 			reg = <1>;
 
-			disp1_dp_intf1_out: endpoint@2 {
-				reg = <2>;
+			disp1_dp_intf1_out: endpoint@3 {
+				reg = <3>;
 				//remote-endpoint = <&dptx_in1>;
 			};
 		};
@@ -431,6 +436,22 @@
 			};
 		};
 	};
+};
+
+&gpu {
+	status = "okay";
+};
+
+&gpueb_mbox {
+	status = "okay";
+};
+
+/* GPU rails as in the ChromeOS rauru DT: 6373 vbuck7, 6316@7 vbuck1, 6316@15 vbuck3 */
+&gpufreq {
+	core-supply = <&mt6373_vbuck7>;
+	stack-supply = <&mt6316dp_vbuck0>;
+	sram-supply = <&mt6316kp_vbuck1>;
+	status = "okay";
 };
 
 &i2c0 {
@@ -530,6 +551,11 @@
 	vqmmc-supply = <&mt6373_vmc>;
 };
 
+/* Not in any display path */
+&mdp_rsz1 {
+	status = "disabled";
+};
+
 &mt6363_vbuck1 {
 	regulator-name = "dvdd_disp";
 	regulator-min-microvolt = <500000>;
@@ -544,10 +570,20 @@
 	regulator-always-on;
 };
 
+/* Cutting it powers off the AP */
+&mt6363_vbuck3 {
+	regulator-always-on;
+};
+
 &mt6363_vbuck4 {
 	regulator-name = "dvdd_sram_core";
 	regulator-min-microvolt = <450000>;
 	regulator-max-microvolt = <825000>;
+	regulator-always-on;
+};
+
+/* Display digital (dvdd_disp on Genio); cutting it powers off the AP */
+&mt6363_vbuck5 {
 	regulator-always-on;
 };
 
@@ -572,11 +608,20 @@
 	regulator-always-on;
 };
 
+/* Multimedia (dvdd_mm_phase2 on Genio); cutting it powers off the AP */
+&mt6363_vbuck7 {
+	regulator-always-on;
+};
+
 &mt6363_vsram_modem {
 	regulator-always-on;
 };
 
 &mt6363_vsram_cpub {
+	regulator-always-on;
+};
+
+&mt6363_vsram_cpum {
 	regulator-always-on;
 };
 
@@ -593,10 +638,6 @@
 };
 
 &mt6363_vufs18 {
-	regulator-always-on;
-};
-
-&mt6373_vbuck1 { /* hack */
 	regulator-always-on;
 };
 
@@ -621,6 +662,9 @@
 };
 
 &mt6373_vbuck7 {
+	regulator-name = "dvdd_gpu";
+	regulator-min-microvolt = <490000>;
+	regulator-max-microvolt = <935000>;
 	regulator-always-on;
 };
 
@@ -1356,6 +1400,20 @@
 	};
 };
 
+/* Not in any display path */
+&postmask1 {
+	status = "disabled";
+};
+
+/* No Ethernet on Rauru */
+&sgmii0 {
+	status = "disabled";
+};
+
+&sgmii1 {
+	status = "disabled";
+};
+
 &sound {
 	mediatek,adsp = <&adsp>;
 	status = "okay";
@@ -1438,7 +1496,7 @@
 		mt6316cp_vbuck0: vbuck124 {
 			regulator-name = "dvdd_proc_m";
 			regulator-min-microvolt = <450000>;
-			regulator-max-microvolt = <12775000>;
+			regulator-max-microvolt = <1277500>;
 			regulator-enable-ramp-delay = <256>;
 			regulator-always-on;
 		};
@@ -1449,6 +1507,19 @@
 			regulator-max-microvolt = <1122500>;
 			regulator-enable-ramp-delay = <256>;
 			regulator-always-on;
+		};
+	};
+
+	pmic@7 {
+		compatible = "mediatek,mt6316d-regulator";
+		reg = <0x7 SPMI_USID>;
+		#address-cells = <0>;
+
+		mt6316dp_vbuck0: vbuck1234 {
+			regulator-name = "dvdd_gpustack";
+			regulator-min-microvolt = <490000>;
+			regulator-max-microvolt = <935000>;
+			regulator-enable-ramp-delay = <256>;
 		};
 	};
 
@@ -1526,6 +1597,21 @@
 };
 
 &uart1 {
+	status = "okay";
+};
+
+&ufsphy {
+	/* as on Genio: the MPHY reset is not available (ChromeOS: mphy_rst -ENOENT) */
+	/delete-property/ resets;
+	status = "okay";
+};
+
+/* Supplies and quirks as in the ChromeOS rauru DT */
+&ufshci {
+	vcc-supply = <&mt6363_vemc>;
+	vccq-supply = <&mt6363_vufs12>;
+	mediatek,ufs-broken-vcc;
+	mediatek,ufs-pmc-via-fastauto;
 	status = "okay";
 };
 

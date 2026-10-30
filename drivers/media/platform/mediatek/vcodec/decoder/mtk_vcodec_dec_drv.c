@@ -318,6 +318,8 @@ static int fops_vcodec_release(struct file *file)
 	list_del_init(&ctx->list);
 	spin_unlock_irqrestore(&dev->dev_ctx_lock, flags);
 	kfree(ctx);
+	if (list_empty(&dev->ctx_list))
+		mtk_vcodec_fw_idle(dev->fw_handler);
 	mutex_unlock(&dev->dev_mutex);
 	return 0;
 }

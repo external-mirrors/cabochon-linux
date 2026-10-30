@@ -3,7 +3,6 @@
 #include <linux/bitfield.h>
 #include <linux/devm-helpers.h>
 #include <linux/io.h>
-#include <linux/mod_devicetable.h>
 #include <linux/platform_device.h>
 #include <linux/pm.h>
 #include <linux/sched/clock.h>
@@ -90,7 +89,7 @@ static int mtk_mcupm_timesync_probe(struct platform_device *pdev)
 	struct mtk_mcupm_timesync *sync;
 	int ret;
 
-	sync = devm_kzalloc_obj(dev, *sync);
+	sync = devm_kzalloc(dev, sizeof(*sync), GFP_KERNEL);
 	if (!sync)
 		return -ENOMEM;
 
@@ -111,6 +110,7 @@ static int mtk_mcupm_timesync_probe(struct platform_device *pdev)
 
 static const struct of_device_id mtk_mcupm_timesync_of_match[] = {
 	{ .compatible = "mediatek,mt6983-mcupm-timesync" },
+	{ .compatible = "mediatek,mt8196-mcupm-timesync" },
 	{ }
 };
 

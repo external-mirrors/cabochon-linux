@@ -210,18 +210,27 @@ static void cmdq_thread_resume(struct cmdq_thread *thread)
 	writel(CMDQ_THR_RESUME, thread->base + CMDQ_THR_SUSPEND_TASK);
 }
 
-static void cmdq_init(struct cmdq *cmdq)
+/*
+ * Program the GCE state the driver keeps no copy of (VM mapping, slot cycles,
+ * sync tokens). It is lost when the GCE loses power.
+ */
+static void cmdq_hw_init(struct cmdq *cmdq)
 {
 	int i;
 
-	WARN_ON(clk_bulk_prepare_enable(cmdq->pdata->gce_num, cmdq->clocks));
-
 	cmdq_vm_init(cmdq);
-	cmdq_gctl_value_toggle(cmdq, true);
 
 	writel(CMDQ_THR_ACTIVE_SLOT_CYCLES, cmdq->base + CMDQ_THR_SLOT_CYCLES);
 	for (i = 0; i <= CMDQ_MAX_EVENT; i++)
 		writel(i, cmdq->base + CMDQ_SYNC_TOKEN_UPDATE);
+}
+
+static void cmdq_init(struct cmdq *cmdq)
+{
+	WARN_ON(clk_bulk_prepare_enable(cmdq->pdata->gce_num, cmdq->clocks));
+
+	cmdq_hw_init(cmdq);
+	cmdq_gctl_value_toggle(cmdq, true);
 	clk_bulk_disable_unprepare(cmdq->pdata->gce_num, cmdq->clocks);
 }
 
@@ -429,9 +438,18 @@ static int cmdq_suspend(struct device *dev)
 static int cmdq_resume(struct device *dev)
 {
 	struct cmdq *cmdq = dev_get_drvdata(dev);
+	int ret;
 
-	WARN_ON(pm_runtime_force_resume(dev));
-	cmdq->suspended = false;
+	/* cmdq_hw_init() on an unclocked GCE would hang the bus */
+	ret = pm_runtime_force_resume(dev);
+	if (ret) {
+		dev_err(dev, "Failed to resume: %d\n", ret);
+		return ret;
+	}
+
+	/* Runtime resume only restores clocks and gctl, not the token state */
+	cmdq_hw_init(cmdq);
+	WRITE_ONCE(cmdq->suspended, false);
 
 	return 0;
 }

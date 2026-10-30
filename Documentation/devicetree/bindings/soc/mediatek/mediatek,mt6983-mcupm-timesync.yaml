@@ -17,7 +17,9 @@ description:
 
 properties:
   compatible:
-    const: mediatek,mt6983-mcupm-timesync
+    enum:
+      - mediatek,mt6983-mcupm-timesync
+      - mediatek,mt8196-mcupm-timesync
 
   reg:
     maxItems: 1

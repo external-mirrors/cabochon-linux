@@ -39,6 +39,18 @@ void mtk_vcodec_fw_release(struct mtk_vcodec_fw *fw)
 }
 EXPORT_SYMBOL_GPL(mtk_vcodec_fw_release);
 
+/*
+ * Drop the VCP feature when the last context is closed: the VCP refuses
+ * to suspend while a codec feature is registered. The next open loads
+ * it again.
+ */
+void mtk_vcodec_fw_idle(struct mtk_vcodec_fw *fw)
+{
+	if (fw->type == VCP && fw->vcp->is_init_done)
+		fw->ops->release(fw);
+}
+EXPORT_SYMBOL_GPL(mtk_vcodec_fw_idle);
+
 int mtk_vcodec_fw_load_firmware(struct mtk_vcodec_fw *fw)
 {
 	return fw->ops->load_firmware(fw);

@@ -594,8 +594,14 @@ out_update:
 	devfreq->stats.last_update = get_jiffies_64();
 	devfreq->stop_polling = false;
 
+	/*
+	 * Only adopt the measured rate if it is one of the table entries: the
+	 * statistics are kept per table entry, and e.g. the MT8196 GPU reports
+	 * 336 MHz while running at its 338 MHz OPP.
+	 */
 	if (devfreq->profile->get_cur_freq &&
-		!devfreq->profile->get_cur_freq(devfreq->dev.parent, &freq))
+	    !devfreq->profile->get_cur_freq(devfreq->dev.parent, &freq) &&
+	    devfreq_get_freq_level(devfreq, freq) >= 0)
 		devfreq->previous_freq = freq;
 
 out:

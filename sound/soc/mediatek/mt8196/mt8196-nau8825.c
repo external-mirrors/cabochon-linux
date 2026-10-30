@@ -184,32 +184,40 @@ static int mt8196_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 	return 0;
 }
 
-static int mt8196_sof_be_hw_params(struct snd_pcm_substream *substream,
-				   struct snd_pcm_hw_params *params)
+static struct device *mt8196_afe_dev(struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
-	struct snd_soc_component *cmpnt_afe = NULL;
+	struct snd_soc_component *cmpnt_afe;
 	struct snd_soc_pcm_runtime *runtime;
 
-	/* find afe component */
 	for_each_card_rtds(rtd->card, runtime) {
 		cmpnt_afe = snd_soc_rtdcom_lookup(runtime, AFE_PCM_NAME);
-		if (cmpnt_afe) {
-			dev_info(rtd->dev, "component->name: %s\n", cmpnt_afe->name);
-			break;
-		}
+		if (cmpnt_afe)
+			return cmpnt_afe->dev;
 	}
 
-	if (cmpnt_afe && !pm_runtime_active(cmpnt_afe->dev)) {
-		dev_err(rtd->dev, "afe pm runtime is not active!!\n");
-		return -EINVAL;
-	}
+	return NULL;
+}
 
-	return 0;
+/* The DSP uses the AFE memifs: keep the AFE powered while a SOF BE is open. */
+static int mt8196_sof_be_startup(struct snd_pcm_substream *substream)
+{
+	struct device *afe_dev = mt8196_afe_dev(substream);
+
+	return afe_dev ? pm_runtime_resume_and_get(afe_dev) : 0;
+}
+
+static void mt8196_sof_be_shutdown(struct snd_pcm_substream *substream)
+{
+	struct device *afe_dev = mt8196_afe_dev(substream);
+
+	if (afe_dev)
+		pm_runtime_put(afe_dev);
 }
 
 static const struct snd_soc_ops mt8196_sof_be_ops = {
-	.hw_params = mt8196_sof_be_hw_params,
+	.startup = mt8196_sof_be_startup,
+	.shutdown = mt8196_sof_be_shutdown,
 };
 
 static const struct sof_conn_stream g_sof_conn_streams[] = {
