@@ -9,11 +9,13 @@
 #include <linux/bitfield.h>
 #include <linux/clk.h>
 #include <linux/component.h>
+#include <linux/io.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/of_graph.h>
 #include <linux/platform_device.h>
+#include <linux/pm.h>
 #include <linux/soc/mediatek/mtk-cmdq.h>
 #include <linux/soc/mediatek/mtk-mmsys.h>
 
@@ -79,6 +81,7 @@ enum mtk_direct_link_port_type {
  * @data:            SoC-specific data for DirectLink
  * @regs:            DirectLink registers handle
  * @clk:             Main configuration clock for DirectLink HW
+ * @clk_on:          Whether @clk is held (between bind and unbind)
  * @cmdq_reg:        CMDQ Client register
  * @dl_port:         Array of DirectLink Port structure
  */
@@ -86,6 +89,7 @@ struct mtk_direct_link {
 	const struct mtk_direct_link_data *data;
 	void __iomem *regs;
 	struct clk *clk;
+	bool clk_on;
 	struct cmdq_client_reg cmdq_reg;
 	struct mtk_disp_dl_port dl_port[MTK_DISP_DL_PORT_MAX];
 };
@@ -211,8 +215,15 @@ void mtk_direct_link_config(struct mtk_ddp_comp *comp,
 static int mtk_direct_link_bind(struct device *dev, struct device *master, void *data)
 {
 	struct mtk_direct_link *dl_async = dev_get_drvdata(dev);
+	int ret;
 
-	return clk_prepare_enable(dl_async->clk);
+	ret = clk_prepare_enable(dl_async->clk);
+	if (ret)
+		return ret;
+
+	dl_async->clk_on = true;
+
+	return 0;
 }
 
 static void mtk_direct_link_unbind(struct device *dev, struct device *master, void *data)
@@ -220,6 +231,7 @@ static void mtk_direct_link_unbind(struct device *dev, struct device *master, vo
 	struct mtk_direct_link *dl_async = dev_get_drvdata(dev);
 
 	clk_disable_unprepare(dl_async->clk);
+	dl_async->clk_on = false;
 }
 
 static const struct component_ops mtk_direct_link_component_ops = {
@@ -230,7 +242,8 @@ static const struct component_ops mtk_direct_link_component_ops = {
 static int mtk_direct_link_port_probe(struct device *dev, struct mtk_disp_dl_port *dl_port, u32 of_port_id)
 {
 	struct device_node *node = dev->of_node;
-	struct device_node *of_port;
+	/* of_graph_get_port_by_id() returns a held reference: let it go on exit */
+	struct device_node *of_port __free(device_node) = NULL;
 	struct clk **clks;
 	u8 *link_ids;
 	u8 num_links = 0;
@@ -287,7 +300,8 @@ static int mtk_direct_link_port_probe(struct device *dev, struct mtk_disp_dl_por
 	}
 	dl_port->clks = clks;
 	dl_port->link_ids = link_ids;
-	dl_port->num_links = num_links;
+	/* Skipped endpoints leave no slot: count only the populated ones */
+	dl_port->num_links = i;
 
 	return 0;
 }
@@ -299,7 +313,8 @@ static int mtk_direct_link_probe(struct platform_device *pdev)
 	struct mtk_direct_link *dl_async;
 	int in_mtx_id, out_mtx_id;
 	unsigned int num_ports;
-	int i, ret;
+	struct resource res;
+	int ret;
 
 	dl_async = devm_kzalloc(dev, sizeof(*dl_async), GFP_KERNEL);
 	if (!dl_async)
@@ -307,10 +322,14 @@ static int mtk_direct_link_probe(struct platform_device *pdev)
 
 	dl_async->data = device_get_match_data(dev);
 
-	dl_async->regs = of_iomap(dev->of_node, 0);
-	if (IS_ERR(dl_async->regs))
-		return dev_err_probe(&pdev->dev, PTR_ERR(dl_async->regs),
-				     "Could not get regs\n");
+	/* Inside the parent's already-claimed range: map without requesting */
+	ret = of_address_to_resource(main_node, 0, &res);
+	if (ret)
+		return dev_err_probe(dev, ret, "Could not get registers\n");
+
+	dl_async->regs = devm_ioremap(dev, res.start, resource_size(&res));
+	if (!dl_async->regs)
+		return dev_err_probe(dev, -ENOMEM, "Could not map registers\n");
 
 	num_ports = of_graph_get_port_count(main_node);
 	if (num_ports == 0)
@@ -359,19 +378,18 @@ static int mtk_direct_link_probe(struct platform_device *pdev)
 	dl_async->dl_port[MTK_DISP_DL_IN].p0_mtx_trig_id = in_mtx_id;
 	dl_async->dl_port[MTK_DISP_DL_OUT].p0_mtx_trig_id = out_mtx_id;
 
-	i = 0;
 	for_each_of_graph_port(main_node, port_node) {
 		u32 port_id;
 
-		of_property_read_u32(port_node, "reg", &port_id);
+		if (of_property_read_u32(port_node, "reg", &port_id))
+			continue;
 		if (port_id > 1)
 			continue;
 
-		ret = mtk_direct_link_port_probe(dev, &dl_async->dl_port[i], port_id);
+		/* Index by port ID so DT order cannot swap DL_IN and DL_OUT */
+		ret = mtk_direct_link_port_probe(dev, &dl_async->dl_port[port_id], port_id);
 		if (ret)
 			return ret;
-
-		i++;
 	}
 
 	dl_async->clk = devm_clk_get(dev, 0);
@@ -420,12 +438,47 @@ static const struct of_device_id mtk_direct_link_driver_dt_match[] = {
 };
 MODULE_DEVICE_TABLE(of, mtk_direct_link_driver_dt_match);
 
+/*
+ * The config clock is held from bind to unbind. Its gate resets to "gated"
+ * when the power domain goes off in suspend, while the clock framework still
+ * counts it enabled: drop and retake it so the gate is written again.
+ */
+static int mtk_direct_link_suspend(struct device *dev)
+{
+	struct mtk_direct_link *dl_async = dev_get_drvdata(dev);
+
+	if (dl_async->clk_on)
+		clk_disable_unprepare(dl_async->clk);
+
+	return 0;
+}
+
+static int mtk_direct_link_resume(struct device *dev)
+{
+	struct mtk_direct_link *dl_async = dev_get_drvdata(dev);
+	int ret;
+
+	if (!dl_async->clk_on)
+		return 0;
+
+	ret = clk_prepare_enable(dl_async->clk);
+	if (ret)
+		dl_async->clk_on = false;
+
+	return ret;
+}
+
+static const struct dev_pm_ops mtk_direct_link_pm_ops = {
+	LATE_SYSTEM_SLEEP_PM_OPS(mtk_direct_link_suspend, mtk_direct_link_resume)
+};
+
 struct platform_driver mtk_direct_link_driver = {
 	.probe		= mtk_direct_link_probe,
 	.remove		= mtk_direct_link_remove,
 	.driver		= {
 		.name	= "mediatek-disp-direct-link",
 		.of_match_table = mtk_direct_link_driver_dt_match,
+		.pm	= pm_sleep_ptr(&mtk_direct_link_pm_ops),
 	},
 };
 

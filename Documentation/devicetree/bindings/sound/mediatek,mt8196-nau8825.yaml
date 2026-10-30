@@ -41,6 +41,9 @@ patternProperties:
             - I2SIN6_BE
             - I2SOUT4_BE
             - I2SOUT3_BE
+            - AP_DMIC_BE
+            - AP_DMIC_CH34_BE
+            - AP_DMIC_MULTICH_BE
 
       codec:
         description: Holds subnode which indicates codec dai.

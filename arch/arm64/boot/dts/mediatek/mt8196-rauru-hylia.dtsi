@@ -101,8 +101,8 @@
 			#size-cells = <0>;
 			reg = <0>;
 
-			dsi0_in: endpoint@2 {
-				reg = <2>;
+			dsi0_in: endpoint@4 {
+				reg = <4>;
 				remote-endpoint = <&dl_in_relay1_5>;
 			};
 		};
@@ -232,31 +232,6 @@
 			};
 
 		};
-#if 0
-		switches {
-			#address-cells = <1>;
-			#size-cells = <0>;
-
-			switch@0 {
-				compatible = "typec-switch";
-				reg = <0>;
-				mode-switch;
-
-				ports {
-					#address-cells = <1>;
-					#size-cells = <0>;
-
-					port@0 {
-						reg = <0>;
-
-						anx_typec1: endpoint {
-							remote-endpoint = <&typec_port1>;
-						};
-					};
-				};
-			};
-		};
-#endif
 	};
 };
 
@@ -302,6 +277,10 @@
 };
 
 &mt6363_vsram_mdfe {
+	regulator-always-on;
+};
+
+&mt6373_vbuck1 {
 	regulator-always-on;
 };
 

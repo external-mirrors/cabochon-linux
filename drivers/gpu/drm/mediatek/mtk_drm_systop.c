@@ -30,9 +30,8 @@
 #define SYS_CFG_GCE_EVENT_GCE_D_EN		BIT(1)
 
 /* GCE_FRAME_DONE_SEL */
+#define GCE_FRAME_DONE_SEL_OUTPROC0		6
 #define GCE_FRAME_DONE_SEL_DVO			25
-#define GCE_FRAME_DONE_SEL_DSI1			29
-#define GCE_FRAME_DONE_SEL_DSI0			31
 #define GCE_FRAME_DONE_SEL_DP_INTF0		41
 #define DISP_SYS_GCE_EVENT_SEL			0x408
 
@@ -62,7 +61,7 @@ enum mtk_drm_sys_top_regidx {
 static const u16 mtk_drm_ovlsys_top_regs_mt8196[SYS_CFG_REG_MAX] = {
 	[SYS_CFG_INT_MERGE] = 0x8,
 	[SYS_CFG_GCE_EVENT_SEL] = 0x408,
-	[SYS_CFG_GCE_FRAME_DONE_SEL] = 0x94,
+	[SYS_CFG_GCE_FRAME_DONE_SEL] = 0x90,
 	[SYS_CFG_BYPASS_MUX_SHADOW] = 0xca0,
 	[SYS_CFG_CB_CON] = 0xcac,
 };
@@ -76,7 +75,7 @@ static const u16 mtk_drm_dispsys0_top_regs_mt8196[SYS_CFG_REG_MAX] = {
 static const u16 mtk_drm_dispsys1_top_regs_mt8196[SYS_CFG_REG_MAX] = {
 	[SYS_CFG_INT_MERGE] = 0x8,
 	[SYS_CFG_GCE_EVENT_SEL] = 0x408,
-	[SYS_CFG_GCE_FRAME_DONE_SEL] = 0x94,
+	[SYS_CFG_GCE_FRAME_DONE_SEL] = 0xa10,
 	[SYS_CFG_BYPASS_MUX_SHADOW] = 0xcf8,
 };
 
@@ -84,6 +83,7 @@ struct mtk_drm_sys_top_pdata {
 	const u16 *regs;
 	const u8 *frame_done_sel;
 	u8 num_frame_done_sel;
+	u32 frame_done_sel_mask;
 };
 
 struct mtk_drm_sys_top {
@@ -150,7 +150,8 @@ static void mtk_sys_top_config(struct device *dev)
 		for (int i = 0; i < pdata->num_frame_done_sel; i++) {
 			u16 reg_off = regs[SYS_CFG_GCE_FRAME_DONE_SEL] + (i * 4);
 
-			writel(pdata->frame_done_sel[i], priv->base + reg_off);
+			mtk_sys_top_update_bits(priv, reg_off, pdata->frame_done_sel_mask,
+						pdata->frame_done_sel[i]);
 		}
 	}
 }
@@ -213,9 +214,13 @@ static const struct component_ops mtk_drm_sys_top_component_ops = {
 	.unbind = mtk_drm_sys_top_unbind,
 };
 
+/* Frame Done selectors and masks as programmed by the MediaTek reference */
 static const u8 mtk_drm_dispsys1_frame_done_mt8196[] = {
-	GCE_FRAME_DONE_SEL_DVO, GCE_FRAME_DONE_SEL_DP_INTF0,
-	GCE_FRAME_DONE_SEL_DSI0, GCE_FRAME_DONE_SEL_DSI1
+	GCE_FRAME_DONE_SEL_DVO, GCE_FRAME_DONE_SEL_DP_INTF0
+};
+
+static const u8 mtk_drm_ovlsys_frame_done_mt8196[] = {
+	GCE_FRAME_DONE_SEL_OUTPROC0
 };
 
 static const struct mtk_drm_sys_top_pdata mtk_drm_sys_top_disp0_mt8196 = {
@@ -226,10 +231,14 @@ static const struct mtk_drm_sys_top_pdata mtk_drm_sys_top_disp1_mt8196 = {
 	.regs = mtk_drm_dispsys1_top_regs_mt8196,
 	.frame_done_sel = mtk_drm_dispsys1_frame_done_mt8196,
 	.num_frame_done_sel = ARRAY_SIZE(mtk_drm_dispsys1_frame_done_mt8196),
+	.frame_done_sel_mask = GENMASK(5, 0),
 };
 
 static const struct mtk_drm_sys_top_pdata mtk_drm_sys_top_ovl_mt8196 = {
 	.regs = mtk_drm_ovlsys_top_regs_mt8196,
+	.frame_done_sel = mtk_drm_ovlsys_frame_done_mt8196,
+	.num_frame_done_sel = ARRAY_SIZE(mtk_drm_ovlsys_frame_done_mt8196),
+	.frame_done_sel_mask = GENMASK(6, 0),
 };
 
 static const struct of_device_id mtk_drm_sys_top_of_ids[] = {

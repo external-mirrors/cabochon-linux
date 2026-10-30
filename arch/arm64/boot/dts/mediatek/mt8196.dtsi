@@ -481,6 +481,11 @@
 			#thermal-sensor-cells = <1>;
 		};
 
+		mcupm_timesync: mcupm-timesync@c2cf8b0 {
+			compatible = "mediatek,mt8196-mcupm-timesync";
+			reg = <0 0x0c2cf8b0 0 0x10>;
+		};
+
 		gic: interrupt-controller@c400000 {
 			compatible = "arm,gic-v3";
 			reg = <0 0xc400000 0 0x40000>, <0 0xc440000 0 0x200000>;
@@ -2219,6 +2224,7 @@
 			reg = <0 0x300c0000 0 0x80000>;
 			interrupts = <GIC_SPI 483 IRQ_TYPE_LEVEL_HIGH 0>;
 			#mbox-cells = <2>;
+			iommus = <&mm_smmu 199>;
 			mboxes = <&gce0 15 CMDQ_THR_PRIO_1>;
 			power-domains = <&hpm_hwv MT8196_POWER_DOMAIN_MM_INFRA1>;
 		};
@@ -2228,6 +2234,7 @@
 			reg = <0 0x30140000 0 0x80000>;
 			interrupts = <GIC_SPI 482 IRQ_TYPE_LEVEL_HIGH 0>;
 			#mbox-cells = <2>;
+			iommus = <&mm_smmu 183>;
 			power-domains = <&hpm_hwv MT8196_POWER_DOMAIN_MM_INFRA1>;
 		};
 
@@ -2479,7 +2486,7 @@
 			};
 
 			aal0: aal@30000 {
-				compatible = "mediatek,mt8196-disp-aal", "mediatek-mt8183-disp-aal";
+				compatible = "mediatek,mt8196-disp-aal", "mediatek,mt8183-disp-aal";
 				reg = <0 0x30000 0 0x1000>;
 				interrupts = <GIC_SPI 475 IRQ_TYPE_LEVEL_HIGH 0>;
 				clocks = <&dispsys0 CLK_MM_DISP_AAL0>;
@@ -2487,7 +2494,7 @@
 			};
 
 			aal1: aal@40000 {
-				compatible = "mediatek,mt8196-disp-aal", "mediatek-mt8183-disp-aal";
+				compatible = "mediatek,mt8196-disp-aal", "mediatek,mt8183-disp-aal";
 				reg = <0 0x40000 0 0x1000>;
 				interrupts = <GIC_SPI 474 IRQ_TYPE_LEVEL_HIGH 0>;
 				clocks = <&dispsys0 CLK_MM_DISP_AAL1>;
@@ -2979,7 +2986,7 @@
 						#size-cells = <0>;
 						reg = <0>;
 
-						dsc1_in: endpoint@2 { reg = <2>; };
+						dsc1_in: endpoint@3 { reg = <3>; };
 					};
 
 					port@1 {
@@ -2987,7 +2994,7 @@
 						#size-cells = <0>;
 						reg = <1>;
 
-						dsc1_out: endpoint@2 { reg = <2>; };
+						dsc1_out: endpoint@3 { reg = <3>; };
 					};
 				};
 			};
