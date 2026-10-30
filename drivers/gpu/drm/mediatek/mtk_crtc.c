@@ -424,14 +424,54 @@ static unsigned int mtk_crtc_get_controller_map_idx(struct mtk_crtc *mtk_crtc,
 	return 0;
 }
 
-/* FIXME: This is a hack - do it such that mtk_mutex_set_sof is not needed!! */
-void mtk_mutex_set_sof(struct mtk_mutex *mutex, enum mtk_ddp_comp_type type,
-		       unsigned int hw_inst_id);
-static void mtk_crtc_hack_set_sof(struct mtk_crtc *mtk_crtc, struct mtk_ddp_comp *out_comp)
+static void mtk_crtc_set_output_sof(struct mtk_crtc *mtk_crtc, struct mtk_ddp_comp *out_comp)
 {
+	/*
+	 * All controllers take their SOF from the output interface; only the
+	 * one hosting it also enables it as a MOD trigger (done by the caller),
+	 * as in the vendor pipeline.
+	 */
 	for (int i = 0; i < mtk_crtc->num_controllers; i++)
-		mtk_mutex_set_sof(mtk_crtc->mutex[i], out_comp->type,
-				  out_comp->inst_id);
+		mtk_mutex_set_sof_source(mtk_crtc->mutex[i], out_comp->type,
+					 out_comp->inst_id);
+}
+
+static int mtk_crtc_mmsys_get(struct mtk_crtc *mtk_crtc)
+{
+	struct mtk_drm_private *priv;
+	int i, ret;
+
+	for (i = 0; i < mtk_crtc->num_controllers; i++) {
+		priv = mtk_crtc_get_controller_priv(mtk_crtc, mtk_crtc->controller_idmap[i]);
+		if (!priv) {
+			ret = -ENODEV;
+			goto err;
+		}
+
+		ret = pm_runtime_resume_and_get(priv->mmsys_dev);
+		if (ret < 0)
+			goto err;
+	}
+
+	return 0;
+err:
+	while (--i >= 0) {
+		priv = mtk_crtc_get_controller_priv(mtk_crtc, mtk_crtc->controller_idmap[i]);
+		pm_runtime_put(priv->mmsys_dev);
+	}
+	return ret;
+}
+
+static void mtk_crtc_mmsys_put(struct mtk_crtc *mtk_crtc)
+{
+	struct mtk_drm_private *priv;
+	int i;
+
+	for (i = 0; i < mtk_crtc->num_controllers; i++) {
+		priv = mtk_crtc_get_controller_priv(mtk_crtc, mtk_crtc->controller_idmap[i]);
+		if (priv)
+			pm_runtime_put(priv->mmsys_dev);
+	}
 }
 
 static int mtk_crtc_ddp_hw_init(struct mtk_crtc *mtk_crtc)
@@ -478,14 +518,22 @@ static int mtk_crtc_ddp_hw_init(struct mtk_crtc *mtk_crtc)
 		return ret;
 	}
 
+	ret = mtk_crtc_mmsys_get(mtk_crtc);
+	if (ret < 0) {
+		drm_err(dev, "Failed to enable display controllers: %d\n", ret);
+		goto err_pm_runtime_put;
+	}
+
 	/* Check if SysTOP dev is present while all SoCs get migrated to it */
 	for (i = 0; i < mtk_crtc->num_controllers; i++) {
 		u8 controller_num = mtk_crtc->controller_idmap[i];
 		struct mtk_drm_private *priv;
 
 		priv = mtk_crtc_get_controller_priv(mtk_crtc, controller_num);
-		if (!priv)
-			return -ENODEV;
+		if (!priv) {
+			ret = -ENODEV;
+			goto err_mmsys_put;
+		}
 
 		if (!priv->systop_dev)
 			continue;
@@ -497,7 +545,7 @@ static int mtk_crtc_ddp_hw_init(struct mtk_crtc *mtk_crtc)
 		ret = mtk_mutex_prepare(mtk_crtc->mutex[i]);
 		if (ret < 0) {
 			drm_err(dev, "Failed to enable mutex clock: %d\n", ret);
-			goto err_pm_runtime_put;
+			goto err_mmsys_put;
 		}
 	}
 
@@ -539,8 +587,7 @@ static int mtk_crtc_ddp_hw_init(struct mtk_crtc *mtk_crtc)
 				      mtk_crtc->ddp_comp[i]->inst_id,
 				      mtk_crtc->ddp_comp[i]->mtx_trig_id);
 
-	/* HACK */
-	mtk_crtc_hack_set_sof(mtk_crtc, mtk_crtc->ddp_comp[mtk_crtc->ddp_comp_nr - 1]);
+	mtk_crtc_set_output_sof(mtk_crtc, mtk_crtc->ddp_comp[mtk_crtc->ddp_comp_nr - 1]);
 
 	for (i = 0; i < mtk_crtc->num_controllers; i++)
 		mtk_mutex_enable(mtk_crtc->mutex[i]);
@@ -587,6 +634,8 @@ static int mtk_crtc_ddp_hw_init(struct mtk_crtc *mtk_crtc)
 err_mutex_unprepare:
 	for (i = 0; i < mtk_crtc->num_controllers; i++)
 		mtk_mutex_unprepare(mtk_crtc->mutex[i]);
+err_mmsys_put:
+	mtk_crtc_mmsys_put(mtk_crtc);
 err_pm_runtime_put:
 	pm_runtime_put(crtc->dev->dev);
 	return ret;
@@ -677,6 +726,7 @@ static void mtk_crtc_ddp_hw_fini(struct mtk_crtc *mtk_crtc)
 		mtk_drm_sys_top_stop(priv->systop_dev);
 	}
 
+	mtk_crtc_mmsys_put(mtk_crtc);
 	pm_runtime_put(drm->dev);
 
 	if (crtc->state->event && !crtc->state->active) {
@@ -866,7 +916,13 @@ static void mtk_crtc_ddp_irq(void *data)
 static int mtk_crtc_enable_vblank(struct drm_crtc *crtc)
 {
 	struct mtk_crtc *mtk_crtc = to_mtk_crtc(crtc);
-	struct mtk_ddp_comp *comp = mtk_crtc->ddp_comp[mtk_crtc->vblank_comp_idx];
+	struct mtk_ddp_comp *comp;
+
+	/* Pipelines without a component able to report vblank cannot enable it */
+	if (mtk_crtc->vblank_comp_idx < 0)
+		return -EINVAL;
+
+	comp = mtk_crtc->ddp_comp[mtk_crtc->vblank_comp_idx];
 
 	mtk_ddp_comp_enable_vblank(comp);
 
@@ -876,9 +932,11 @@ static int mtk_crtc_enable_vblank(struct drm_crtc *crtc)
 static void mtk_crtc_disable_vblank(struct drm_crtc *crtc)
 {
 	struct mtk_crtc *mtk_crtc = to_mtk_crtc(crtc);
-	struct mtk_ddp_comp *comp = mtk_crtc->ddp_comp[mtk_crtc->vblank_comp_idx];
 
-	mtk_ddp_comp_disable_vblank(comp);
+	if (mtk_crtc->vblank_comp_idx < 0)
+		return;
+
+	mtk_ddp_comp_disable_vblank(mtk_crtc->ddp_comp[mtk_crtc->vblank_comp_idx]);
 }
 
 static void mtk_crtc_update_output(struct drm_crtc *crtc,
@@ -1046,10 +1104,20 @@ static void mtk_crtc_atomic_disable(struct drm_crtc *crtc,
 	mtk_crtc_update_config(mtk_crtc, false);
 #if IS_REACHABLE(CONFIG_MTK_CMDQ)
 	/* Wait for planes to be disabled by cmdq */
-	if (mtk_crtc->cmdq_client.chan)
-		wait_event_timeout(mtk_crtc->cb_blocking_queue,
-				   mtk_crtc->cmdq_vblank_cnt == 0,
-				   msecs_to_jiffies(500));
+	if (mtk_crtc->cmdq_client.chan) {
+		if (!wait_event_timeout(mtk_crtc->cb_blocking_queue,
+					mtk_crtc->cmdq_vblank_cnt == 0,
+					msecs_to_jiffies(500))) {
+			/*
+			 * Don't leave the GCE thread parked on a stream-done
+			 * event that may never come: it would survive suspend
+			 * and race with the teardown below.
+			 */
+			drm_dbg_driver(dev, "crtc %u: config did not retire, flushing\n",
+				       crtc->base.id);
+			mbox_flush(mtk_crtc->cmdq_client.chan, 2000);
+		}
+	}
 #endif
 	/* Wait for planes to be disabled */
 	drm_crtc_wait_one_vblank(crtc);
@@ -1170,7 +1238,7 @@ static int mtk_crtc_init_hwlayers(struct drm_device *drm_dev,
 {
 	struct mtk_ddp_comp *comp = mtk_crtc->ddp_comp[comp_idx];
 	unsigned int num_planes = mtk_ddp_comp_layer_nr(comp, comp_idx);
-	int i, ret;
+	int i;
 
 	for (i = 0; i < num_planes; i++) {
 		struct mtk_crtc_hw_layer *hwlayer = &mtk_crtc->hwlayers[mtk_crtc->hwlayer_nr];
@@ -1746,6 +1814,8 @@ int mtk_crtc_create(struct drm_device *drm_dev,
 						 "mediatek,gce-events",
 						 i,
 						 &mtk_crtc->cmdq_event);
+		if (!ret && mtk_crtc->cmdq_event >= CMDQ_MAX_EVENT)
+			ret = -ENOENT;
 		if (ret) {
 			dev_dbg(dev, "mtk_crtc %d failed to get mediatek,gce-events property\n",
 				drm_crtc_index(&mtk_crtc->base));

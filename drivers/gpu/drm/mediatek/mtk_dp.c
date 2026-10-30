@@ -71,7 +71,6 @@
 #define MTK_DP_4P1T 4
 #define MTK_DP_HDE 2
 #define MTK_DP_PIX_PER_ADDR 2
-#define MTK_DP_BASE_LINK_RATE_MHZ 270
 #define MTK_DP_AUX_WAIT_REPLY_COUNT 20
 #define MTK_DP_TBC_BUF_READ_START_ADDR 0x8
 #define MTK_DP_TRAIN_VOLTAGE_LEVEL_RETRY 5
@@ -525,12 +524,12 @@ static void mtk_dp_msa_bypass_enable(struct mtk_dp *mtk_dp, bool enable)
 
 static void mtk_dp_set_interlaced_mode(struct mtk_dp *mtk_dp, bool enable)
 {
-	u32 val = VBID_INTERLACE_FLAG_SEL_DP_ENC0_P0;
+	u32 val = 0;
 
-	/* Interlaced if set, or Progressive if not set */
 	if (enable)
-		val |= VBID_INTERLACE_FLAG_SW_DP_ENC0_P0;
+		val = VBID_INTERLACE_FLAG_SEL_DP_ENC0_P0 | VBID_INTERLACE_FLAG_SW_DP_ENC0_P0;
 
+	/* Progressive: leave both clear, as the vendor driver and firmware do */
 	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC0_P0_3030, val,
 			   VBID_INTERLACE_FLAG_SEL_DP_ENC0_P0 |
 			   VBID_INTERLACE_FLAG_SW_DP_ENC0_P0);
@@ -1214,18 +1213,17 @@ static void mtk_dp_encoder_force_bias_power_off(struct mtk_dp *mtk_dp)
 
 static void mtk_dp_initialize_psr_settings(struct mtk_dp *mtk_dp)
 {
+	/* Same marker bits as the MediaTek reference driver, other bits untouched */
 	mtk_dp_update_bits(mtk_dp, MTK_DP_PSR_FRAME_START_MARKER_0, 0,
 			   DP_ENC_P0_3_FRAME_MARKER_MASK);
-	mtk_dp_update_bits(mtk_dp, MTK_DP_PSR_FRAME_END_MARKER_0, 1,
-			   DP_ENC_P0_3_FRAME_MARKER_MASK);
-
-	mtk_dp_update_bits(mtk_dp, MTK_DP_PSR_FRAME_START_MARKER_1, 8,
-			   DP_ENC_P0_3_FRAME_MARKER_MASK);
-	mtk_dp_update_bits(mtk_dp, MTK_DP_PSR_FRAME_END_MARKER_1, 9,
-			   DP_ENC_P0_3_FRAME_MARKER_MASK);
+	mtk_dp_update_bits(mtk_dp, MTK_DP_PSR_FRAME_START_MARKER_1, BIT(3), BIT(3));
+	mtk_dp_update_bits(mtk_dp, MTK_DP_PSR_FRAME_END_MARKER_0, BIT(1), BIT(1));
+	mtk_dp_update_bits(mtk_dp, MTK_DP_PSR_FRAME_END_MARKER_1, BIT(3), BIT(3));
 
 	mtk_dp_update_bits(mtk_dp, REG_33C0_DP_ENCODER1_P0, 0,
 			   SDP_TESTBUS_SEL_DP_ENC_MASK);
+	mtk_dp_update_bits(mtk_dp, REG_33C0_DP_ENCODER1_P0,
+			   SDP_TESTBUS_SEL_BIT_DP_ENC, SDP_TESTBUS_SEL_BIT_DP_ENC);
 	mtk_dp_update_bits(mtk_dp, REG_33C4_DP_ENCODER1_P0,
 			   DP_TX_ENCODER_TESTBUS_SEL_DP_ENC,
 			   DP_TX_ENCODER_TESTBUS_SEL_DP_ENC_MASK);
@@ -1243,6 +1241,22 @@ static void mtk_dp_initialize_settings_common(struct mtk_dp *mtk_dp)
 	mtk_dp_update_bits(mtk_dp, MTK_DP_TRANS_P0_3540,
 			   FIELD_PREP_CONST(FEC_FIFO_UNDER_POINT_DP_TRANS_P0, 2),
 			   FEC_FIFO_UNDER_POINT_DP_TRANS_P0);
+
+	/*
+	 * Set DP XTAL freq to 26MHz and accumulator to 1.
+	 * Valid values for XTAL freq are 12 and 26.
+	 */
+	mtk_dp_update_bits(mtk_dp, MTK_DP_TRANS_P0_342C,
+			   FIELD_PREP_CONST(XTAL_FREQ_DP_ACCUM_NUM_MASK, 1) |
+			   FIELD_PREP_CONST(XTAL_FREQ_DP_CLOCK_MHZ_MASK, 26),
+			   XTAL_FREQ_DP_ACCUM_NUM_MASK | XTAL_FREQ_DP_CLOCK_MHZ_MASK);
+
+	/* Also needed on eDP 1.5: set by firmware, lost on resume */
+	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC0_P0_31EC,
+			   AUDIO_CH_SRC_SEL_DP_ENC0_P0,
+			   AUDIO_CH_SRC_SEL_DP_ENC0_P0);
+	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC0_P0_304C,
+			   0, SDP_VSYNC_RISING_MASK_DP_ENC0_P0_MASK);
 }
 
 static void mtk_dp_initialize_settings_v2p1(struct mtk_dp *mtk_dp)
@@ -1263,22 +1277,7 @@ static void mtk_dp_initialize_settings_v2p1(struct mtk_dp *mtk_dp)
 
 static void mtk_dp_initialize_settings(struct mtk_dp *mtk_dp)
 {
-	/*
-	 * Set DP XTAL freq to 26MHz and accumulator to 1.
-	 * Valid values for XTAL freq are 12 and 26.
-	 */
-	mtk_dp_update_bits(mtk_dp, MTK_DP_TRANS_P0_342C,
-			   FIELD_PREP_CONST(XTAL_FREQ_DP_ACCUM_NUM_MASK, 1) |
-			   FIELD_PREP_CONST(XTAL_FREQ_DP_CLOCK_MHZ_MASK, 26),
-			   XTAL_FREQ_DP_ACCUM_NUM_MASK | XTAL_FREQ_DP_CLOCK_MHZ_MASK);
-
 	mtk_dp_initialize_settings_common(mtk_dp);
-
-	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC0_P0_31EC,
-			   AUDIO_CH_SRC_SEL_DP_ENC0_P0,
-			   AUDIO_CH_SRC_SEL_DP_ENC0_P0);
-	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC0_P0_304C,
-			   0, SDP_VSYNC_RISING_MASK_DP_ENC0_P0_MASK);
 }
 
 static void mtk_dp_initialize_aux_hpd_detect_settings(struct mtk_dp *mtk_dp)
@@ -1309,16 +1308,7 @@ static void mtk_dp_initialize_aux_hpd_detect_settings(struct mtk_dp *mtk_dp)
 			   FIELD_PREP_CONST(XTAL_FREQ_DP_TX_AUX_MASK, XTAL_FREQ_DP_TX_AUX_VAL),
 			   XTAL_FREQ_DP_TX_AUX_MASK);
 
-	/* Additional settings below are for full DP only */
-	if (mtk_dp->data->bridge_type == DRM_MODE_CONNECTOR_eDP)
-		return;
-
-	/* Enable Hotplug Detect on AUX Port 0 */
-	mtk_dp_update_bits(mtk_dp, MTK_DP_AUX_P0_364C, HPD_SET_AUX_TX_P0, HPD_SET_AUX_TX_P0);
-
-	/* Trigger Hotplug Detect when debounce threshold valid */
-	mtk_dp_update_bits(mtk_dp, MTK_DP_AUX_P0_364C,
-			   HPD_OVER_THD_AUX_TX_P0, HPD_OVER_THD_AUX_TX_P0);
+	/* HPD_SET/HPD_OVER_THD break the HPD IRQ */
 }
 
 static void mtk_dp_initialize_hpd_detect_settings(struct mtk_dp *mtk_dp)
@@ -1613,6 +1603,8 @@ static void mtk_dp_set_calibration_data(struct mtk_dp *mtk_dp)
 			   (cal_data[MTK_DP_CAL_LN_TX_IMPSEL_NMOS_3] << 16));
 }
 
+#define MTK_DP_TRAINING_RETRY	2
+
 static int mtk_dp_phy_configure(struct mtk_dp *mtk_dp,
 				u32 link_rate, int lane_count)
 {
@@ -1703,11 +1695,6 @@ static void mtk_dp_video_mute(struct mtk_dp *mtk_dp, bool enable)
 
 	/* Set VIDEO_MUTE in unsecured world... */
 	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC0_P0_3000, val, mask);
-
-	/* ...and VBID Mute... */
-	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC0_P0_304C,
-			   enable ? VBID_VIDEO_MUTE_DP_ENC0_P0_MASK : 0,
-			   VBID_VIDEO_MUTE_DP_ENC0_P0_MASK);
 
 	/* ...and do the same in ATF as well */
 	if (mtk_dp->data->sip_v2) {
@@ -1838,7 +1825,8 @@ static void mtk_dp_initialize_priv_data(struct mtk_dp *mtk_dp)
 	mtk_dp->audio_enable = false;
 }
 
-static void mtk_dp_sdp_set_down_cnt_init(struct mtk_dp *mtk_dp, u16 sram_read_start)
+static void mtk_dp_sdp_set_down_cnt_init(struct mtk_dp *mtk_dp,
+					 u32 sram_read_start)
 {
 	u32 sdp_down_cnt_init = 0;
 	struct drm_display_mode mode;
@@ -1846,36 +1834,23 @@ static void mtk_dp_sdp_set_down_cnt_init(struct mtk_dp *mtk_dp, u16 sram_read_st
 
 	drm_display_mode_from_videomode(vm, &mode);
 
-	if (mode.clock > 0) {
-		u64 pixel_rate_hz = (u64)mode.clock * 1000;
-		u64 total_cnt;
-
-		total_cnt = (u64)sram_read_start * mtk_dp->train_info.lane_count;
-		total_cnt *= MTK_DP_PIX_PER_ADDR;
-
-		/* Normalize to SRAM bits */
-		total_cnt += MTK_DP_BASE_LINK_RATE_MHZ * 8;
-
-		/* Nobody uses Hectohertz: scale to Kilohertz! */
-		total_cnt *= 10;
-
-		sdp_down_cnt_init = div_u64(total_cnt, pixel_rate_hz);
-	}
-
-	if (mtk_dp->info.format == DP_PIXELFORMAT_YUV420)
-		sdp_down_cnt_init /= 2;
+	if (mode.clock > 0)
+		sdp_down_cnt_init = sram_read_start *
+				    mtk_dp->train_info.link_rate * 2700 * 8 /
+				    (mode.clock * 4);
 
 	switch (mtk_dp->train_info.lane_count) {
 	case 1:
-		sdp_down_cnt_init = max_t(u32, sdp_down_cnt_init, 0x1e);
+		sdp_down_cnt_init = max_t(u32, sdp_down_cnt_init, 0x1A);
 		break;
 	case 2:
-		sdp_down_cnt_init = max_t(u32, sdp_down_cnt_init, 0x14);
+		/* case for LowResolution && High Audio Sample Rate */
+		sdp_down_cnt_init = max_t(u32, sdp_down_cnt_init, 0x10);
 		sdp_down_cnt_init += mode.vtotal <= 525 ? 4 : 0;
 		break;
 	case 4:
 	default:
-		sdp_down_cnt_init = max_t(u32, sdp_down_cnt_init, 8);
+		sdp_down_cnt_init = max_t(u32, sdp_down_cnt_init, 6);
 		break;
 	}
 
@@ -1884,65 +1859,51 @@ static void mtk_dp_sdp_set_down_cnt_init(struct mtk_dp *mtk_dp, u16 sram_read_st
 			   SDP_DOWN_CNT_INIT_DP_ENC0_P0_MASK);
 }
 
-static void mtk_dp_asp_sdp_set_down_cnt_init_in_hblank(struct mtk_dp *mtk_dp)
+static void mtk_dp_sdp_set_down_cnt_init_in_hblank(struct mtk_dp *mtk_dp)
 {
-	u32 asp_en_val;
-	u32 asp_down_cnt_init;
-	u32 sdp_down_cnt_init;
+	int pix_clk_mhz;
+	u32 dc_offset;
+	u32 spd_down_cnt_init = 0;
 	struct drm_display_mode mode;
 	struct videomode *vm = &mtk_dp->info.vm;
 
 	drm_display_mode_from_videomode(vm, &mode);
 
-
-	if (mode.clock > 0 && mode.htotal > vm->hactive) {
-		u64 pixel_rate_hz = (u64)mode.clock * 1000;
-		u64 hblank = mode.htotal - vm->hactive;
-		u64 total_cnt;
-
-		total_cnt = hblank * mtk_dp->train_info.link_rate;
-		total_cnt *= MTK_DP_HDE * MTK_DP_BASE_LINK_RATE_MHZ;
-
-		/* Nobody uses Hectohertz: scale to Kilohertz! */
-		total_cnt *= 10;
-
-		sdp_down_cnt_init = div_u64(total_cnt, pixel_rate_hz);
-	} else {
-		sdp_down_cnt_init = 2;
-	}
-
-	if (mtk_dp->data->audio_pkt_in_hblank_area) {
-		asp_en_val = SDP_ASP_INSERT_IN_HBLANK_DP_ENC1_P0_MASK;
-		asp_down_cnt_init = sdp_down_cnt_init;
-	} else {
-		asp_en_val = 0;
-		asp_down_cnt_init = 0;
-	}
-
-	if (mtk_dp->info.format == DP_PIXELFORMAT_YUV420)
-		sdp_down_cnt_init /= 2;
+	pix_clk_mhz = mtk_dp->info.format == DP_PIXELFORMAT_YUV420 ?
+		      mode.clock / 2000 : mode.clock / 1000;
 
 	switch (mtk_dp->train_info.lane_count) {
 	case 1:
-		sdp_down_cnt_init = max_t(u32, sdp_down_cnt_init, 0x1e);
+		spd_down_cnt_init = 0x20;
 		break;
 	case 2:
-		sdp_down_cnt_init = max_t(u32, sdp_down_cnt_init, 0x14);
-		sdp_down_cnt_init += mode.vtotal <= 525 ? 4 : 0;
+		dc_offset = (mode.vtotal <= 525) ? 0x14 : 0x00;
+		spd_down_cnt_init = 0x18 + dc_offset;
 		break;
 	case 4:
 	default:
-		sdp_down_cnt_init = max_t(u32, sdp_down_cnt_init, 0x08);
+		dc_offset = (mode.vtotal <= 525) ? 0x08 : 0x00;
+		if (pix_clk_mhz > mtk_dp->train_info.link_rate * 27)
+			spd_down_cnt_init = 0x8;
+		else
+			spd_down_cnt_init = 0x10 + dc_offset;
 		break;
 	}
 
-
-	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC1_P0_3374, asp_en_val,
-			   SDP_ASP_INSERT_IN_HBLANK_DP_ENC1_P0_MASK);
-	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC1_P0_3374, asp_down_cnt_init,
-			   SDP_DOWN_ASP_CNT_INIT_DP_ENC1_P0_MASK);
-	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC1_P0_3364, sdp_down_cnt_init,
+	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC1_P0_3364, spd_down_cnt_init,
 			   SDP_DOWN_CNT_INIT_IN_HBLANK_DP_ENC1_P0_MASK);
+}
+
+static void mtk_dp_audio_sample_arrange_disable(struct mtk_dp *mtk_dp)
+{
+	/* arrange audio packets into the Hblanking and Vblanking area */
+	if (!mtk_dp->data->audio_pkt_in_hblank_area)
+		return;
+
+	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC1_P0_3374, 0,
+			   SDP_ASP_INSERT_IN_HBLANK_DP_ENC1_P0_MASK);
+	mtk_dp_update_bits(mtk_dp, MTK_DP_ENC1_P0_3374, 0,
+			   SDP_DOWN_ASP_CNT_INIT_DP_ENC1_P0_MASK);
 }
 
 static void mtk_dp_setup_tu(struct mtk_dp *mtk_dp)
@@ -1954,7 +1915,8 @@ static void mtk_dp_setup_tu(struct mtk_dp *mtk_dp)
 				    MTK_DP_PIX_PER_ADDR);
 	mtk_dp_set_sram_read_start(mtk_dp, sram_read_start);
 	mtk_dp_setup_encoder(mtk_dp);
-	mtk_dp_asp_sdp_set_down_cnt_init_in_hblank(mtk_dp);
+	mtk_dp_audio_sample_arrange_disable(mtk_dp);
+	mtk_dp_sdp_set_down_cnt_init_in_hblank(mtk_dp);
 	mtk_dp_sdp_set_down_cnt_init(mtk_dp, sram_read_start);
 }
 
@@ -2256,10 +2218,40 @@ static void mtk_dp_train_change_mode(struct mtk_dp *mtk_dp)
 	mtk_dp_reset_swing_pre_emphasis(mtk_dp);
 }
 
+/*
+ * On resume the panel may still be powering up and not answer AUX yet:
+ * poll DPCD before training instead of failing the commit.
+ */
+static int mtk_dp_aux_wait_sink_ready(struct mtk_dp *mtk_dp)
+{
+	u8 rev;
+	int i;
+
+	/* Up to about 500ms, in 20ms steps */
+	for (i = 0; i < 25; i++) {
+		if (drm_dp_dpcd_readb(&mtk_dp->aux, DP_DPCD_REV, &rev) == 1)
+			return 0;
+
+		usleep_range(20000, 25000);
+	}
+
+	return -ETIMEDOUT;
+}
+
 static int mtk_dp_training(struct mtk_dp *mtk_dp)
 {
 	int ret;
 	u8 lane_count, link_rate, train_limit, max_link_rate;
+
+	/*
+	 * Capabilities are parsed in .wait_hpd_asserted(), which "no-hpd"
+	 * panels never call: parse them here, or the link rate reads as zero.
+	 */
+	if (!mtk_dp->rx_cap[DP_MAX_LINK_RATE]) {
+		ret = mtk_dp_parse_capabilities(mtk_dp);
+		if (ret)
+			return ret;
+	}
 
 	link_rate = min_t(u8, mtk_dp->max_linkrate,
 			  mtk_dp->rx_cap[DP_MAX_LINK_RATE]);
@@ -2328,6 +2320,8 @@ static int mtk_dp_training(struct mtk_dp *mtk_dp)
 
 	mtk_dp->train_info.link_rate = link_rate;
 	mtk_dp->train_info.lane_count = lane_count;
+	dev_info(mtk_dp->dev, "link trained: rate 0x%x, %u lane(s)\n",
+		 link_rate, lane_count);
 
 	/*
 	 * After training done, we need to output normal stream instead of TPS,
@@ -2630,12 +2624,29 @@ static void mtk_dp_update_plugged_status(struct mtk_dp *mtk_dp)
 	mutex_unlock(&mtk_dp->update_plugged_status_lock);
 }
 
+/* Don't cut the DP lanes under a concurrent link training */
+static bool mtk_dp_may_power_off_aux(struct mtk_dp *mtk_dp)
+{
+	if (mtk_dp->bridge.type == DRM_MODE_CONNECTOR_eDP)
+		return true;
+
+	return !mtk_dp->train_info.cable_plugged_in;
+}
+
 static enum drm_connector_status
 mtk_dp_bdg_detect(struct drm_bridge *bridge, struct drm_connector *connector)
 {
 	struct mtk_dp *mtk_dp = mtk_dp_from_bridge(bridge);
 	enum drm_connector_status ret = connector_status_disconnected;
 	bool enabled = mtk_dp->enabled;
+
+	/* Refresh HPD, the IRQ may have been missed */
+	if (mtk_dp->data->aux_hpd_supported &&
+	    mtk_dp->bridge.type != DRM_MODE_CONNECTOR_eDP) {
+		mtk_dp->train_info.cable_plugged_in =
+			!!(mtk_dp_read(mtk_dp, MTK_DP_AUX_P0_364C) &
+			   HPD_STATUS_DP_AUX_TX_P0_MASK);
+	}
 
 	if (!mtk_dp->train_info.cable_plugged_in)
 		return ret;
@@ -2654,7 +2665,7 @@ mtk_dp_bdg_detect(struct drm_bridge *bridge, struct drm_connector *connector)
 	if (drm_dp_read_sink_count(&mtk_dp->aux) > 0)
 		ret = connector_status_connected;
 
-	if (!enabled)
+	if (!enabled && mtk_dp_may_power_off_aux(mtk_dp))
 		mtk_dp_aux_panel_poweron(mtk_dp, false);
 
 	return ret;
@@ -2749,7 +2760,8 @@ static const struct drm_edid *mtk_dp_edid_read(struct drm_bridge *bridge,
 	}
 
 	if (!enabled) {
-		mtk_dp_aux_panel_poweron(mtk_dp, false);
+		if (mtk_dp_may_power_off_aux(mtk_dp))
+			mtk_dp_aux_panel_poweron(mtk_dp, false);
 		drm_atomic_bridge_chain_post_disable(bridge, connector->state->state);
 	}
 
@@ -2881,6 +2893,12 @@ static int mtk_dp_bridge_attach(struct drm_bridge *bridge,
 		irq_clear_status_flags(mtk_dp->irq, IRQ_NOAUTOEN);
 		enable_irq(mtk_dp->irq);
 		mtk_dp_hwirq_enable(mtk_dp, true);
+
+		/* Sink may already be connected */
+		if (mtk_dp->data->aux_hpd_supported)
+			mtk_dp->train_info.cable_plugged_in =
+				!!(mtk_dp_read(mtk_dp, MTK_DP_AUX_P0_364C) &
+				   HPD_STATUS_DP_AUX_TX_P0_MASK);
 	}
 
 	return 0;
@@ -2908,10 +2926,24 @@ static void mtk_dp_bridge_detach(struct drm_bridge *bridge)
 	drm_dp_aux_unregister(&mtk_dp->aux);
 }
 
+static u32 mtk_dp_bus_format_to_dp_format(u32 input_bus_format)
+{
+	switch (input_bus_format) {
+	case MEDIA_BUS_FMT_YUYV8_1X16:
+		return DP_PIXELFORMAT_YUV422;
+	case MEDIA_BUS_FMT_YUV8_1X24:
+		return DP_PIXELFORMAT_YUV444;
+	case MEDIA_BUS_FMT_RGB888_1X24:
+	default:
+		return DP_PIXELFORMAT_RGB;
+	}
+}
+
 static void mtk_dp_bridge_atomic_enable(struct drm_bridge *bridge,
 					struct drm_atomic_commit *state)
 {
 	struct mtk_dp *mtk_dp = mtk_dp_from_bridge(bridge);
+	struct drm_bridge_state *bridge_state;
 	int ret;
 
 	mtk_dp->conn = drm_atomic_get_new_connector_for_encoder(state,
@@ -2923,13 +2955,39 @@ static void mtk_dp_bridge_atomic_enable(struct drm_bridge *bridge,
 	}
 
 	if (mtk_dp->data->bridge_type == DRM_MODE_CONNECTOR_eDP) {
-		mtk_dp_aux_panel_poweron(mtk_dp, true);
+		unsigned int attempt;
 
-		/* Training */
-		ret = mtk_dp_training(mtk_dp);
-		if (ret) {
-			drm_err(mtk_dp->drm_dev, "Training failed, %d\n", ret);
-			goto power_off_aux;
+		for (attempt = 0;; attempt++) {
+			mtk_dp_aux_panel_poweron(mtk_dp, true);
+
+			if (mtk_dp_aux_wait_sink_ready(mtk_dp))
+				dev_warn(mtk_dp->dev,
+					 "Sink does not answer on AUX, training anyway\n");
+
+			/* Training */
+			ret = mtk_dp_training(mtk_dp);
+			if (!ret)
+				break;
+
+			/*
+			 * Don't power-cycle EDPTX here: the DVO is already routed
+			 * in and would starve. Reset the transmitter and move the
+			 * sink through D3 -> D0 instead.
+			 */
+			if (attempt >= MTK_DP_TRAINING_RETRY) {
+				drm_err(mtk_dp->drm_dev, "Training failed, %d\n",
+					ret);
+				goto power_off_aux;
+			}
+
+			dev_info(mtk_dp->dev,
+				 "training failed, re-initialising the sink, attempt %u\n",
+				 attempt + 1);
+			drm_dp_dpcd_set_powered(&mtk_dp->aux, false);
+			usleep_range(10000, 12000);
+			drm_dp_dpcd_set_powered(&mtk_dp->aux, true);
+			msleep(20);
+			mtk_dp_init_port(mtk_dp);
 		}
 	}
 
@@ -2940,6 +2998,23 @@ static void mtk_dp_bridge_atomic_enable(struct drm_bridge *bridge,
 
 	/* Make sure video is muted while configuring the params */
 	mtk_dp_video_mute(mtk_dp, true);
+
+	/*
+	 * init_port() (resume, sink recovery) clears info.vm, and bridge
+	 * .atomic_check() doesn't run on a commit without a mode change:
+	 * refill it from the CRTC state.
+	 */
+	if (mtk_dp->bridge.encoder && mtk_dp->bridge.encoder->crtc)
+		drm_display_mode_to_videomode(&mtk_dp->bridge.encoder->crtc->state->adjusted_mode,
+					      &mtk_dp->info.vm);
+	else
+		dev_warn(mtk_dp->dev, "no crtc attached; video timing may be stale\n");
+
+	/* Same for the pixel format */
+	bridge_state = drm_atomic_get_new_bridge_state(state, bridge);
+	if (bridge_state)
+		mtk_dp->info.format =
+			mtk_dp_bus_format_to_dp_format(bridge_state->input_bus_cfg.format);
 
 	ret = mtk_dp_video_config(mtk_dp);
 	if (ret)
@@ -2966,6 +3041,8 @@ static void mtk_dp_bridge_atomic_enable(struct drm_bridge *bridge,
 
 	return;
 power_off_aux:
+	/* Don't stream over an untrained link */
+	mtk_dp_video_mute(mtk_dp, true);
 	mtk_dp_update_bits(mtk_dp, MTK_DP_TOP_PWR_STATE,
 			   DP_PWR_STATE_BANDGAP_TPLL,
 			   DP_PWR_STATE_MASK);
@@ -3118,17 +3195,7 @@ static int mtk_dp_bridge_atomic_check(struct drm_bridge *bridge,
 		bridge_state->input_bus_cfg.format,
 		 bridge_state->output_bus_cfg.format);
 
-	switch (input_bus_format) {
-	case MEDIA_BUS_FMT_YUYV8_1X16:
-		mtk_dp->info.format = DP_PIXELFORMAT_YUV422;
-		break;
-	case MEDIA_BUS_FMT_YUV8_1X24:
-		mtk_dp->info.format = DP_PIXELFORMAT_YUV444;
-		break;
-	case MEDIA_BUS_FMT_RGB888_1X24:
-	default:
-		mtk_dp->info.format = DP_PIXELFORMAT_RGB;
-	}
+	mtk_dp->info.format = mtk_dp_bus_format_to_dp_format(input_bus_format);
 
 	if (!crtc) {
 		drm_err(mtk_dp->drm_dev,

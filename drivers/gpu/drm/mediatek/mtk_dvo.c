@@ -10,6 +10,7 @@
 #include <linux/clk.h>
 #include <linux/component.h>
 #include <linux/debugfs.h>
+#include <linux/delay.h>
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
 #include <linux/media-bus-format.h>
@@ -94,8 +95,28 @@ static void mtk_dvo_disable(struct mtk_dpi *dvo)
 	mtk_dpi_mask(dvo, DVO_EN, 0, EN);
 }
 
+/*
+ * Drop a power reference; stop the DVO only on the last one. The bridge is
+ * disabled before the CRTC, which still needs the DVO's SOF to retire its
+ * plane-disable packet.
+ */
+static void mtk_dvo_put(struct mtk_dpi *dvo)
+{
+	if (dvo->refcount == 1)
+		mtk_dvo_disable(dvo);
+
+	mtk_dpi_power_off(dvo);
+}
+
+/* Any write clears DVO_INTSTA (not W1C); SWRST does not clear it */
+static void mtk_dvo_irq_clear(struct mtk_dpi *dvo)
+{
+	writel(0, dvo->regs + DVO_INTSTA);
+}
+
 static void mtk_dvo_irq_enable(struct mtk_dpi *dvo)
 {
+	mtk_dvo_irq_clear(dvo);
 	mtk_dpi_mask(dvo, DVO_INTEN, INT_VDE_END_EN | UNDERFLOW_EN,
 		     INT_VDE_END_EN | UNDERFLOW_EN);
 }
@@ -363,8 +384,6 @@ static void mtk_dvo_config_color_format(struct mtk_dpi *dvo,
 {
 	mtk_dvo_config_channel_swap(dvo, dvo->channel_swap);
 
-	dev_err(dvo->dev, "[DPTX] format:%d", format);
-
 	switch (format) {
 	case MTK_DPI_COLOR_FORMAT_YCBCR_444:
 		mtk_dvo_config_yuv422_enable(dvo, false);
@@ -382,20 +401,8 @@ static void mtk_dvo_config_color_format(struct mtk_dpi *dvo,
 	}
 }
 
-static void mtk_dpi_config_pol(struct mtk_dpi *dpi,
-			       struct mtk_dpi_polarities *dpi_pol)
-{
-	u32 pol;
-
-	pol = (dpi_pol->hsync_pol == MTK_DPI_POLARITY_RISING ? 0 : HS_INV) |
-	      (dpi_pol->vsync_pol == MTK_DPI_POLARITY_RISING ? 0 : VS_INV);
-
-	mtk_dpi_mask(dpi, DVO_OUTPUT_SET, pol, HS_INV | VS_INV);
-}
-
 static void mtk_dvo_config_hw(struct mtk_dpi *dvo,
 			      struct videomode *vm, struct mtk_dpi_sync *sync,
-			      struct mtk_dpi_polarities *dpi_pol,
 			      struct mtk_dpi_yc_limit *limit)
 {
 	struct drm_display_mode *mode = &dvo->mode;
@@ -405,8 +412,10 @@ static void mtk_dvo_config_hw(struct mtk_dpi *dvo,
 
 	mtk_dvo_irq_enable(dvo);
 
-	mtk_dpi_config_pol(dvo, dpi_pol);
-
+	/*
+	 * No sync polarity programming: neither the vendor driver nor the
+	 * firmware writes HS_INV/VS_INV; the sink gets polarity from the MSA.
+	 */
 	mtk_dvo_config_hsync(dvo, &sync->hsync);
 	mtk_dvo_config_vsync(dvo, &sync->vsync_l_odd, DVO_TGEN_V0, DVO_TGEN_V1);
 	mtk_dvo_config_vsync(dvo, &sync->vsync_l_even, DVO_TGEN_V_EVEN0, DVO_TGEN_V_EVEN1);
@@ -455,8 +464,7 @@ static void mtk_dvo_bridge_disable(struct drm_bridge *bridge,
 {
 	struct mtk_dpi *dvo = bridge_to_dpi(bridge);
 
-	mtk_dvo_disable(dvo);
-	mtk_dpi_power_off(dvo);
+	mtk_dvo_put(dvo);
 }
 
 static void mtk_dvo_bridge_enable(struct drm_bridge *bridge,
@@ -477,9 +485,10 @@ static void mtk_dvo_bridge_enable(struct drm_bridge *bridge,
 	mtk_dpi_set_display_mode(dpi, &vm, &sync, &dpi_pol, &limit);
 
 	/* Format and send the parameters to the HW */
-	mtk_dvo_config_hw(dpi, &vm, &sync, &dpi_pol, &limit);
+	mtk_dvo_config_hw(dpi, &vm, &sync, &limit);
 
 	mtk_dvo_enable(dpi);
+
 }
 
 static enum drm_mode_status
@@ -569,8 +578,7 @@ void mtk_dvo_stop(struct device *dev)
 {
 	struct mtk_dpi *dvo = dev_get_drvdata(dev);
 
-	mtk_dvo_disable(dvo);
-	mtk_dpi_power_off(dvo);
+	mtk_dvo_put(dvo);
 }
 
 unsigned int mtk_dvo_encoder_index(struct device *dev)
@@ -580,8 +588,42 @@ unsigned int mtk_dvo_encoder_index(struct device *dev)
 	return drm_encoder_index(&dvo->encoder);
 }
 
+/*
+ * Stop a DVO left streaming by the bootloader. Otherwise the first CRTC
+ * enable reprograms the path under a live SOF, and some cold boots come up
+ * shifted by ~16 px. Later enables already start from a stopped DVO.
+ */
+static void mtk_dvo_stop_bootloader_stream(struct mtk_dpi *dvo)
+{
+	if (mtk_dpi_power_on(dvo))
+		return;
+
+	if (readl(dvo->regs + DVO_EN) & EN) {
+		mtk_dvo_disable(dvo);
+		/* Let the frame in flight drain: longer than one 30 Hz frame */
+		msleep(40);
+		dev_info(dvo->dev, "stopped bootloader display stream\n");
+	}
+
+	mtk_dpi_power_off(dvo);
+}
+
+static int mtk_dvo_bind(struct device *dev, struct device *master, void *data)
+{
+	struct mtk_dpi *dvo = dev_get_drvdata(dev);
+	int ret;
+
+	ret = mtk_dpi_common_bind(dev, master, data);
+	if (ret)
+		return ret;
+
+	mtk_dvo_stop_bootloader_stream(dvo);
+
+	return 0;
+}
+
 static const struct component_ops mtk_dvo_component_ops = {
-	.bind = mtk_dpi_common_bind,
+	.bind = mtk_dvo_bind,
 	.unbind = mtk_dpi_common_unbind,
 };
 
@@ -639,6 +681,26 @@ static const struct mtk_dpi_conf mt8196_conf = {
 	.hvsize_mask = PIC_HSIZE_MASK,
 };
 
+static irqreturn_t mtk_dvo_irq_handler(int irq, void *dev_id)
+{
+	struct mtk_dpi *dvo = dev_id;
+	u32 val;
+
+	val = readl(dvo->regs + DVO_INTSTA);
+	if (!val)
+		return IRQ_NONE;
+
+	mtk_dvo_irq_clear(dvo);
+
+	if (val & EXT_VDE_END_STA)
+		dev_dbg(dvo->dev, "frame complete\n");
+	if (val & INT_UNDERFLOW_STA)
+		dev_err_ratelimited(dvo->dev,
+				    "frame underflow: the pipeline did not feed the interface\n");
+
+	return IRQ_HANDLED;
+}
+
 static int mtk_dvo_probe(struct platform_device *pdev)
 {
 	struct mtk_dpi *dvo;
@@ -647,6 +709,12 @@ static int mtk_dvo_probe(struct platform_device *pdev)
 	dvo = mtk_dpi_common_probe(pdev, &mtk_dvo_bridge_funcs);
 	if (IS_ERR(dvo))
 		return PTR_ERR(dvo);
+
+	/* mtk_dvo_irq_enable() unmasks these: report underflows */
+	ret = devm_request_irq(&pdev->dev, dvo->irq, mtk_dvo_irq_handler, 0,
+			       dev_name(&pdev->dev), dvo);
+	if (ret)
+		return dev_err_probe(&pdev->dev, ret, "Failed to request IRQ\n");
 
 	ret = component_add(&pdev->dev, &mtk_dvo_component_ops);
 	if (ret)

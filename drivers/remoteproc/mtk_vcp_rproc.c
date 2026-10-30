@@ -366,7 +366,7 @@ static int vcp_cluster_init(struct platform_device *pdev,
 
 	vcp = vcp_rproc_init(pdev, vcp_cluster);
 	if (IS_ERR(vcp))
-		return dev_err_probe(vcp->dev, PTR_ERR(vcp), "vcp_rproc_init failed\n");
+		return dev_err_probe(&pdev->dev, PTR_ERR(vcp), "vcp_rproc_init failed\n");
 
 	ret = rproc_add(vcp->rproc);
 	if (ret)

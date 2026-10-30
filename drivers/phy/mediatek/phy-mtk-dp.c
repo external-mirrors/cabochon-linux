@@ -48,6 +48,7 @@
 
 /* DP_PHYA_LAN_LANE_TX_3 */
 #define XTP_LN_DATA_EN_EXT_SEL		BIT(0)
+#define XTP_LN_TX_EN_SEL		GENMASK(13, 12)
 #define XTP_LN_LANE_ACTIVATE		BIT(6)
 
 /* DP_PHYD_PLL_CTL_0 */
@@ -290,6 +291,9 @@ struct mtk_dp_phya_imp_sel {
  * @ana_lanes_conf: Configuration for local/master GLB, lane activation, etc.
  * @num_ana_lanes_conf: Number of configuration overrides for analog PHY lanes
  * @ana_lanes_conf_mask: Register mask for analog PHY lanes configuration
+ * @off_ana_lanes_sel: Per-lane select offset, or 0
+ * @ana_lanes_sel:  Per-lane select values
+ * @keep_ana_cal:   Keep HW default calibration
  * @driving_params: Voltage Swing and Pre-Emphasis settings (for all lanes)
  */
 struct mtk_dp_phy_pdata {
@@ -317,9 +321,12 @@ struct mtk_dp_phy_pdata {
 	struct mtk_dp_phya_imp_sel ana_lanes_imp;
 	bool force_power;
 	bool broken_4lanes;
-	u8 ana_lanes_conf[MTK_DP_PHY_MAX_LANES];
+	u16 ana_lanes_conf[MTK_DP_PHY_MAX_LANES];
 	u8 num_ana_lanes_conf;
-	u8 ana_lanes_conf_mask;
+	u16 ana_lanes_conf_mask;
+	u8 off_ana_lanes_sel;
+	u8 ana_lanes_sel[MTK_DP_PHY_MAX_LANES];
+	bool keep_ana_cal;
 	u32 driving_params[PHYD_DIG_NUM_DRV_PARA_REGS];
 };
 
@@ -348,6 +355,9 @@ static int mtk_dp_phy_set_analog_calibration_params(struct mtk_dp_phy *dp_phy)
 	const u8 *regs_ana_lane = pdata->regs_ana_lane;
 	int i, ret;
 
+	if (pdata->keep_ana_cal)
+		goto skip_glb_cal;
+
 	ret = regmap_update_bits(dp_phy->regmap,
 				 pdata->off_ana_glb + regs_ana_glb[DP_PHYA_GLB_BIAS_GEN_0],
 				 XTP_GLB_BIAS_INT_R_CTRL,
@@ -362,6 +372,7 @@ static int mtk_dp_phy_set_analog_calibration_params(struct mtk_dp_phy *dp_phy)
 	if (ret)
 		return ret;
 
+skip_glb_cal:
 	if (pdata->broken_4lanes) {
 		ret = regmap_set_bits(dp_phy->regmap,
 				pdata->off_ana_glb + 0x614, BIT(0));
@@ -373,6 +384,9 @@ static int mtk_dp_phy_set_analog_calibration_params(struct mtk_dp_phy *dp_phy)
 		if (ret)
 			return ret;
 	}
+
+	if (pdata->keep_ana_cal)
+		return 0;
 
 	for (i = 0; i < MTK_DP_PHY_MAX_LANES; i++) {
 		struct mtk_dp_phya_imp_sel *ana_imp = &dp_phy->ana_impsel[i];
@@ -429,6 +443,19 @@ static int mtk_dp_phy_init(struct phy *phy)
 		return ret;
 	}
 
+	if (dp_phy->pdata->off_ana_lanes_sel) {
+		const struct mtk_dp_phy_pdata *pdata = dp_phy->pdata;
+		int i;
+
+		for (i = 0; i < MTK_DP_PHY_MAX_LANES; i++) {
+			ret = regmap_update_bits(dp_phy->regmap,
+						 pdata->off_ana_lane[i] + pdata->off_ana_lanes_sel,
+						 0xff, pdata->ana_lanes_sel[i]);
+			if (ret)
+				return ret;
+		}
+	}
+
 	return 0;
 }
 
@@ -456,6 +483,7 @@ static int mtk_dp_phy_mux_select(struct mux_control *mux, bool *selected,
 static int mtk_dp_phy_ana_lanes_configure(struct mtk_dp_phy *dp_phy, unsigned int lanes)
 {
 	const struct mtk_dp_phy_pdata *pdata = dp_phy->pdata;
+	const u32 reg_ana_top = pdata->regs_ana_lane[DP_PHYA_LAN_LANE_TOP];
 	const u32 reg_ana_tx_ctl = pdata->regs_ana_lane[DP_PHYA_LAN_LANE_TX_3];
 	const u16 *off_ana_lane = pdata->off_ana_lane;
 	unsigned int num_lane_configs;
@@ -465,11 +493,15 @@ static int mtk_dp_phy_ana_lanes_configure(struct mtk_dp_phy *dp_phy, unsigned in
 
 	/* Set the configuration overrides for S-PHY v3 Analog part */
 	for (i = 0; i < num_lane_configs; i++) {
-		ret = regmap_update_bits(dp_phy->regmap, off_ana_lane[i] + reg_ana_tx_ctl,
+		ret = regmap_update_bits(dp_phy->regmap, off_ana_lane[i] + reg_ana_top,
 					 pdata->ana_lanes_conf_mask, pdata->ana_lanes_conf[i]);
 		if (ret)
 			return ret;
 	}
+
+	/* No LANE_TX_3 register in this layout: do not poke LANE_TOP instead */
+	if (!reg_ana_tx_ctl)
+		return 0;
 
 	/* Make sure that all of the used lanes are activated */
 	for (i = 0; i < lanes; i++) {
@@ -1130,12 +1162,16 @@ static const struct mtk_dp_phy_pdata mt8196_dp_phy_data = {
 	},
 	.force_power = true,
 	.broken_4lanes = true,
+	/* As ChromeOS: 2-lane enable in each lane's TOP register */
 	.ana_lanes_conf = {
-		[0] = XTP_LN_DATA_EN_EXT_SEL,
-		[1] = XTP_LN_DATA_EN_EXT_SEL,
+		[0] = FIELD_PREP_CONST(XTP_LN_TX_EN_SEL, 1),
+		[1] = FIELD_PREP_CONST(XTP_LN_TX_EN_SEL, 1),
 	},
-	.ana_lanes_conf_mask = XTP_LN_DATA_EN_EXT_SEL,
+	.ana_lanes_conf_mask = XTP_LN_TX_EN_SEL,
 	.num_ana_lanes_conf = 2,
+	.off_ana_lanes_sel = 0xa0,
+	.ana_lanes_sel = { 0x46, 0x46, 0x47, 0x47 },
+	.keep_ana_cal = true,
 	.driving_params =  {
 		[0] = 0,
 		[1] = 0,

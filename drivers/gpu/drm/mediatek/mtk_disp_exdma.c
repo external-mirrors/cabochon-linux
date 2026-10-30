@@ -254,8 +254,17 @@ size_t mtk_exdma_get_num_formats(struct device *dev)
 int mtk_exdma_clk_enable(struct mtk_ddp_comp *comp)
 {
 	struct mtk_disp_exdma *exdma = dev_get_drvdata(comp->dev);
+	int ret;
 
-	return clk_prepare_enable(exdma->clk);
+	ret = pm_runtime_resume_and_get(comp->dev);
+	if (ret)
+		return ret;
+
+	ret = clk_prepare_enable(exdma->clk);
+	if (ret)
+		pm_runtime_put(comp->dev);
+
+	return ret;
 }
 
 void mtk_exdma_clk_disable(struct mtk_ddp_comp *comp)
@@ -263,6 +272,7 @@ void mtk_exdma_clk_disable(struct mtk_ddp_comp *comp)
 	struct mtk_disp_exdma *exdma = dev_get_drvdata(comp->dev);
 
 	clk_disable_unprepare(exdma->clk);
+	pm_runtime_put(comp->dev);
 }
 
 static int mtk_exdma_bind(struct device *dev, struct device *master,

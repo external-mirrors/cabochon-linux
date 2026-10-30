@@ -249,7 +249,6 @@ static bool mtk_drm_get_all_drm_priv(struct device *dev)
 	struct mtk_drm_private **all_drm_priv;
 	struct mtk_drm_private *temp_drm_priv;
 	struct device_node *phandle = dev->parent->of_node;
-	const struct of_device_id *of_id;
 	struct device_node *node;
 	struct device *drm_dev;
 	unsigned int cnt = 0;
@@ -270,10 +269,7 @@ static bool mtk_drm_get_all_drm_priv(struct device *dev)
 
 		if (!mtk_drm_get_controller_match_data(node))
 			continue;
-/*		of_id = of_match_node(mtk_drm_of_ids, node);
-		if (!of_id)
-			continue;
-*/
+
 		pdev = of_find_device_by_node(node);
 		if (!pdev)
 			continue;
@@ -1045,17 +1041,25 @@ static int mtk_drm_of_get_ddp_ep_cid(struct device *dev, struct device_node *nod
 
 	if (comp_type == MTK_DISP_DIRECT_LINK) {
 		struct device_node *remote_port = of_graph_get_remote_port(ep_out);
-		u32 port_id;
+		u32 port_id = 0;
 
-		of_property_read_u32(remote_port, "reg", &port_id);
-		of_node_put(remote_port);
+		if (!remote_port)
+			return -ENOENT;
+
+		if (of_property_read_u32(remote_port, "reg", &port_id)) {
+			of_node_put(remote_port);
+			return -EINVAL;
+		}
 
 		/* All even ports describe inputs, all odd ports describe outputs */
 		comp_type = (port_id + 1) % 2 ? MTK_DISP_DIRECT_LINK_IN : MTK_DISP_DIRECT_LINK_OUT;
 
+		/* Log before dropping the reference: %pOF dereferences the node */
 		dev_dbg(dev, "Found DirectLink %s with port %pOF and ID %u\n",
 			comp_type == MTK_DISP_DIRECT_LINK_OUT ? "OUT" : "IN",
 			remote_port, port_id);
+
+		of_node_put(remote_port);
 	}
 
 	/* All ok! Pass the Component ID to the caller. */
@@ -1669,6 +1673,28 @@ static struct platform_driver mtk_drm_platform_driver = {
 	},
 };
 
+/* Bind internal comps so their power-domain provider reaches sync_state */
+static int mtk_ddp_internal_comp_probe(struct platform_device *pdev)
+{
+	return devm_pm_runtime_enable(&pdev->dev);
+}
+
+static const struct of_device_id mtk_ddp_internal_comp_ids[] = {
+	{ .compatible = "mediatek,mt8196-disp-dither" },
+	{ .compatible = "mediatek,mt8196-disp-postmask" },
+	{ .compatible = "mediatek,mt8196-disp-rsz" },
+	{ }
+};
+
+static struct platform_driver mtk_ddp_internal_comp_driver = {
+	.probe = mtk_ddp_internal_comp_probe,
+	.driver = {
+		.name = "mediatek-disp-internal-comp",
+		.of_match_table = mtk_ddp_internal_comp_ids,
+		.suppress_bind_attrs = true,
+	},
+};
+
 static struct platform_driver * const mtk_drm_drivers[] = {
 	&mtk_direct_link_driver,
 	&mtk_disp_aal_driver,
@@ -1689,6 +1715,7 @@ static struct platform_driver * const mtk_drm_drivers[] = {
 	&mtk_dvo_driver,
 	&mtk_drm_platform_driver,
 	&mtk_drm_sys_top_driver,
+	&mtk_ddp_internal_comp_driver,
 	&mtk_dsi_driver,
 	&mtk_ethdr_driver,
 	&mtk_mdp_rdma_driver,

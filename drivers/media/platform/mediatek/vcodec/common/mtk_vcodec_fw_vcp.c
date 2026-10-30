@@ -531,7 +531,7 @@ static void mtk_vcodec_vcp_release(struct mtk_vcodec_fw *fw)
 	int ret;
 
 	if (!fw->vcp->vcp_device) {
-		dev_err(dev, "vcp device is null\n");
+		dev_dbg(dev, "vcp device is null\n");
 		return;
 	}
 

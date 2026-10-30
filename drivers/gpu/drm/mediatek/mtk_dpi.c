@@ -456,13 +456,21 @@ static int mtk_dpi_bridge_attach(struct drm_bridge *bridge,
 				 &dpi->bridge, flags);
 }
 
+/* Disable only on the last reference, the CRTC holds one until its stop */
+static void mtk_dpi_put(struct mtk_dpi *dpi)
+{
+	if (dpi->refcount == 1)
+		mtk_dpi_disable(dpi);
+
+	mtk_dpi_power_off(dpi);
+}
+
 static void mtk_dpi_bridge_disable(struct drm_bridge *bridge,
 				   struct drm_atomic_commit *commit)
 {
 	struct mtk_dpi *dpi = bridge_to_dpi(bridge);
 
-	mtk_dpi_disable(dpi);
-	mtk_dpi_power_off(dpi);
+	mtk_dpi_put(dpi);
 
 	if (dpi->pinctrl && dpi->pins_gpio)
 		pinctrl_select_state(dpi->pinctrl, dpi->pins_gpio);
@@ -589,8 +597,7 @@ void mtk_dpi_stop(struct device *dev)
 	if (dpi->conf->clocked_by_hdmi)
 		return;
 
-	mtk_dpi_disable(dpi);
-	mtk_dpi_power_off(dpi);
+	mtk_dpi_put(dpi);
 }
 
 unsigned int mtk_dpi_encoder_index(struct device *dev)

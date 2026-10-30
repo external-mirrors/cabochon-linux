@@ -101,8 +101,8 @@
 			#size-cells = <0>;
 			reg = <0>;
 
-			dsi0_in: endpoint@2 {
-				reg = <2>;
+			dsi0_in: endpoint@4 {
+				reg = <4>;
 				remote-endpoint = <&dl_in_relay1_5>;
 			};
 		};
@@ -124,6 +124,45 @@
 	status = "okay";
 };
 
+/* Native DP, HPD driven by the EC */
+&dp_intf0 {
+	status = "okay";
+};
+
+&disp1_dp_intf0_out {
+	remote-endpoint = <&dp_tx_in>;
+};
+
+&dp_phy {
+	status = "okay";
+};
+
+&dp_tx {
+	pinctrl-names = "default";
+	pinctrl-0 = <&dp_hpd_pins>;
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+			dp_tx_in: endpoint {
+				remote-endpoint = <&disp1_dp_intf0_out>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+			dp_tx_out: endpoint {
+				/* 2 lanes, as ChromeOS */
+				data-lanes = <0 1>;
+			};
+		};
+	};
+};
+
 &i2c0 {
 	/* carewe trackpad */
 	trackpad@68 {
@@ -133,7 +172,8 @@
 		hid-descr-addr = <0x0020>;
 		vdd-supply = <&mt6373_vcn33_2>;
 		post-power-on-delay-ms = <50>;
-		wakeup-source;
+		/* HACK: causes random wakeups */
+		/* wakeup-source; */
 	};
 };
 
@@ -178,45 +218,13 @@
 		pinctrl-0 = <&anx7625_pins>;
 		enable-gpios = <&pio 81 GPIO_ACTIVE_HIGH>;
 		reset-gpios = <&pio 86 GPIO_ACTIVE_HIGH>;
-		interrupts-extended = <&pio 14 IRQ_TYPE_LEVEL_LOW>;
+		/* As requested by the driver; LEVEL_LOW breaks the remap after a probe deferral */
+		interrupts-extended = <&pio 14 IRQ_TYPE_EDGE_FALLING>;
 		vdd10-supply = <&pp1000_dpbrdg>;
 		vdd18-supply = <&pp1800_dpbrdg>;
 		vdd33-supply = <&pp3300_dpbrdg>;
 		analogix,audio-enable;
 		#sound-dai-cells = <0>;
-
-		connector {
-			compatible = "usb-c-connector";
-			power-role = "dual";
-			data-role = "dual";
-			vbus-supply = <&pp5000_usb>;
-
-			ports {
-				#address-cells = <1>;
-				#size-cells = <0>;
-
-				port@0 {
-					reg = <0>;
-					anx7625_hs: endpoint {
-						remote-endpoint = <&usb1_hs>;
-					};
-				};
-
-				port@1 {
-					reg = <1>;
-					anx7625_ss: endpoint {
-						remote-endpoint = <&usb1_ss>;
-					};
-				};
-
-				port@2 {
-					reg = <2>;
-					anx7625_sbu: endpoint {
-						remote-endpoint = <&typec1_sbu>;
-					};
-				};
-			};
-		};
 
 		ports {
 			#address-cells = <1>;
@@ -232,31 +240,6 @@
 			};
 
 		};
-#if 0
-		switches {
-			#address-cells = <1>;
-			#size-cells = <0>;
-
-			switch@0 {
-				compatible = "typec-switch";
-				reg = <0>;
-				mode-switch;
-
-				ports {
-					#address-cells = <1>;
-					#size-cells = <0>;
-
-					port@0 {
-						reg = <0>;
-
-						anx_typec1: endpoint {
-							remote-endpoint = <&typec_port1>;
-						};
-					};
-				};
-			};
-		};
-#endif
 	};
 };
 
@@ -302,6 +285,10 @@
 };
 
 &mt6363_vsram_mdfe {
+	regulator-always-on;
+};
+
+&mt6373_vbuck1 {
 	regulator-always-on;
 };
 
@@ -596,6 +583,12 @@
 		"",
 		"";				/* 270 */
 
+	dp_hpd_pins: dp-hpd-pins {
+		pins-hpd {
+			pinmux = <PINMUX_GPIO32__FUNC_DP_TX_HPD>;
+		};
+	};
+
 	touch_report_disable_pin: touch-report-disable-pins {
 		pins-disable {
 			pinmux = <PINMUX_GPIO30__FUNC_GPIO30>;
@@ -706,49 +699,6 @@
 	};
 };
 
-&ssusb1 {
-	ports {
-		#address-cells = <1>;
-		#size-cells = <0>;
-
-		port@0 {
-			reg = <0>;
-			usb1_hs: endpoint {
-				remote-endpoint = <&anx7625_hs>;
-			};
-		};
-
-		port@1 {
-			reg = <1>;
-			usb1_ss: endpoint {
-				remote-endpoint = <&anx7625_ss>;
-			};
-		};
-	};
-};
-/*
-&usb_c1 {
-	port {
-		typec1_sbu: endpoint {
-			remote-endpoint = <&anx7625_sbu>;
-		};
-	};
-};
-*/
-&usb_c1 {
-	ports {
-		#address-cells = <1>;
-		#size-cells = <0>;
-
-		port@1 {
-			reg = <1>;
-
-			typec1_sbu: endpoint {
-				remote-endpoint = <&anx7625_sbu>;
-			};
-		};
-	};
-};
 
 &thermal_zones {
 	reg-5v-thermal {

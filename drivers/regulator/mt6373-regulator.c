@@ -456,6 +456,8 @@ static irqreturn_t mt6373_oc_isr(int irq, void *data)
 
 	disable_irq_nosync(info->virq);
 
+	dev_warn_ratelimited(&rdev->dev, "%s: over-current\n", info->desc.name);
+
 	if (regulator_is_enabled_regmap(rdev))
 		regulator_notifier_call_chain(rdev, REGULATOR_EVENT_OVER_CURRENT, NULL);
 
