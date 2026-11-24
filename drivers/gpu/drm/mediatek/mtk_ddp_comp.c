@@ -634,6 +634,101 @@ static int mtk_ddp_comp_find_in_route(struct device *dev,
 	return -ENODEV;
 }
 
+static bool mtk_ddp_comp_is_disp_controller_child(struct device_node *node)
+{
+	struct device_node *parent_np = of_get_parent(node);
+	bool ret;
+
+	if (!parent_np)
+		return false;
+
+	/*
+	 * In older devicetrees the display controller components are flat
+	 * in the soc node, while on newer ones they are children of their
+	 * relative display controller node.
+	 */
+	if (of_node_is_root(parent_np) || of_device_is_compatible(parent_np, "simple-bus"))
+		ret = false;
+	else
+		ret = true;
+
+	of_node_put(parent_np);
+	return ret;
+}
+
+static int mtk_ddp_comp_calc_inst_id(struct device_node *node)
+{
+	struct device_node *disp_controller, *soc_node, *np;
+	const struct mtk_mmsys_driver_data *data;
+	struct resource res_node;
+	const char *compatible;
+	unsigned short inst_id;
+	int ret;
+
+	ret = of_property_read_string(node, "compatible", &compatible);
+	if (ret)
+		return -EINVAL;
+
+	ret = of_address_to_resource(node, 0, &res_node); 
+	if (ret)
+		return -EINVAL;
+
+	disp_controller = of_get_parent(node);
+	if (!disp_controller)
+		return -ENODEV;
+
+	data = mtk_drm_get_controller_match_data(disp_controller);
+	if (!data) {
+		of_node_put(disp_controller);
+		return -EINVAL;
+	}
+
+	soc_node = of_get_parent(disp_controller);
+	of_node_put(disp_controller);
+	if (!soc_node)
+		return -ENODEV;
+
+	inst_id = 0;
+
+	/* For all of the display controllers in this SoC... */
+	for_each_child_of_node(soc_node, np) {
+		const struct mtk_mmsys_driver_data *np_data;
+		struct device_node *np_comp_node;
+
+		np_data = mtk_drm_get_controller_match_data(np);
+		if (!np_data || np_data->mmsys_id > data->mmsys_id)
+			continue;
+
+		/* ...check between all of the Sub-IPs of the found display controller... */
+		for_each_child_of_node(np, np_comp_node) {
+			struct resource res;
+			int ret;
+
+			if (np_comp_node == node)
+				continue;
+
+			/* ...to find a Sub-IP of the same type as the one passed as `node`... */
+			if (!of_device_is_compatible(np_comp_node, compatible))
+				continue;
+
+			ret = of_address_to_resource(np_comp_node, 0, &res);
+			if (ret)
+				continue;
+
+			if (of_device_is_compatible(np_comp_node, compatible) &&
+			    !of_address_to_resource(np_comp_node, 0, &res) &&
+			    (np_data->mmsys_id < data->mmsys_id ||
+			     res.start < res_node.start)) {
+				/* ...and, if found, increment the hardware instance ID number. */
+				inst_id++;
+			}
+		}
+	}
+
+	of_node_put(soc_node);
+	return inst_id;
+}
+
 int mtk_ddp_comp_get_id(struct device_node *node, struct device_node *ep_node,
 			enum mtk_ddp_comp_type comp_type)
 {
@@ -660,6 +755,18 @@ int mtk_ddp_comp_get_id(struct device_node *node, struct device_node *ep_node,
 		}
 
 		return endpoint.id;
+	}
+
+	/*
+	 * This is not DirectLink and there's no alias!
+	 * On newer devicetrees, the display controller components are finally
+	 * correctly expressed as children of their own display controller:
+	 * dynamically find the hardware instance ID by walking the DT.
+	 */
+	if (mtk_ddp_comp_is_disp_controller_child(node)) {
+		int comp_inst_id = mtk_ddp_comp_calc_inst_id(node);
+		if (comp_inst_id >= 0)
+			return comp_inst_id;
 	}
 
 	return 0;

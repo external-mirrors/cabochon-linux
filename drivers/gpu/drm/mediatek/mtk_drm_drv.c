@@ -231,6 +231,18 @@ static int mtk_drm_match(struct device *dev, const void *data)
 	return false;
 }
 
+const struct mtk_mmsys_driver_data *
+mtk_drm_get_controller_match_data(struct device_node *node)
+{
+	const struct of_device_id *of_id;
+
+	of_id = of_match_node(mtk_drm_of_ids, node);
+	if (!of_id)
+		return NULL;
+
+	return of_id->data;
+}
+
 static bool mtk_drm_get_all_drm_priv(struct device *dev)
 {
 	struct mtk_drm_private *drm_priv = dev_get_drvdata(dev);
@@ -256,10 +268,12 @@ static bool mtk_drm_get_all_drm_priv(struct device *dev)
 	for_each_child_of_node(phandle->parent, node) {
 		struct platform_device *pdev;
 
-		of_id = of_match_node(mtk_drm_of_ids, node);
+		if (!mtk_drm_get_controller_match_data(node))
+			continue;
+/*		of_id = of_match_node(mtk_drm_of_ids, node);
 		if (!of_id)
 			continue;
-
+*/
 		pdev = of_find_device_by_node(node);
 		if (!pdev)
 			continue;

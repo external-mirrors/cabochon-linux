@@ -78,6 +78,9 @@ struct mtk_drm_private {
 	struct mtk_drm_private **all_drm_private;
 };
 
+const struct mtk_mmsys_driver_data *
+mtk_drm_get_controller_match_data(struct device_node *node);
+
 extern struct platform_driver mtk_direct_link_driver;
 extern struct platform_driver mtk_disp_aal_driver;
 extern struct platform_driver mtk_disp_blender_driver;
