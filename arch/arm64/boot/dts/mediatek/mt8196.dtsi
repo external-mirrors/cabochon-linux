@@ -24,61 +24,6 @@
 	#size-cells = <2>;
 
 	aliases {
-		blender0 = &ovl0_blender0;
-		blender1 = &ovl0_blender1;
-		blender2 = &ovl0_blender2;
-		blender3 = &ovl0_blender3;
-		blender4 = &ovl0_blender4;
-		blender5 = &ovl0_blender5;
-		blender6 = &ovl0_blender6;
-		blender7 = &ovl0_blender7;
-		blender8 = &ovl0_blender8;
-		blender9 = &ovl0_blender9;
-		blender10 = &ovl1_blender0;
-		blender11 = &ovl1_blender1;
-		blender12 = &ovl1_blender2;
-		blender13 = &ovl1_blender3;
-		blender14 = &ovl1_blender4;
-		blender15 = &ovl1_blender5;
-		blender16 = &ovl1_blender6;
-		blender17 = &ovl1_blender7;
-		blender18 = &ovl1_blender8;
-		blender19 = &ovl1_blender9;
-		ccorr0 = &ccorr0;
-		ccorr1 = &ccorr1;
-		ccorr2 = &ccorr2;
-		ccorr3 = &ccorr3;
-		dither0 = &dither0;
-		dither1 = &dither1;
-		dither2 = &disp1_dither2;
-		dp-intf0 = &dp_intf0;
-		dp-intf1 = &dp_intf1;
-		dsc0 = &dsc0;
-		dsc1 = &dsc1;
-		dsi0 = &dsi0;
-		dsi1 = &dsi1;
-		dsi2 = &dsi2;
-		dvo0 = &dvo0;
-		exdma0 = &ovl0_exdma0;
-		exdma1 = &ovl0_exdma1;
-		exdma2 = &ovl0_exdma2;
-		exdma3 = &ovl0_exdma3;
-		exdma4 = &ovl0_exdma4;
-		exdma5 = &ovl0_exdma5;
-		exdma6 = &ovl0_exdma6;
-		exdma7 = &ovl0_exdma7;
-		exdma8 = &ovl0_exdma8;
-		exdma9 = &ovl0_exdma9;
-		exdma12 = &ovl1_exdma2;
-		exdma13 = &ovl1_exdma3;
-		exdma14 = &ovl1_exdma4;
-		exdma15 = &ovl1_exdma5;
-		exdma16 = &ovl1_exdma6;
-		exdma17 = &ovl1_exdma7;
-		exdma18 = &ovl1_exdma8;
-		exdma19 = &ovl1_exdma9;
-		gamma0 = &gamma0;
-		gamma1 = &gamma1;
 		i2c0 = &i2c0;
 		i2c1 = &i2c1;
 		i2c2 = &i2c2;
@@ -96,32 +41,6 @@
 		i2c14 = &i2c14;
 		mmc1 = &mmc1;
 		mmc2 = &mmc2;
-		mutex0 = &disp0_mutex;
-		mutex1 = &disp1_mutex;
-		mutex2 = &ovl0_mutex;
-		mutex3 = &ovl1_mutex;
-		outproc0 = &ovl0_outproc0;
-		outproc1 = &ovl0_outproc1;
-		outproc2 = &ovl0_outproc2;
-		outproc3 = &ovl0_outproc3;
-		outproc4 = &ovl0_outproc4;
-		outproc5 = &ovl0_outproc5;
-		outproc6 = &ovl1_outproc0;
-		outproc7 = &ovl1_outproc1;
-		outproc8 = &ovl1_outproc2;
-		outproc9 = &ovl1_outproc3;
-		outproc10 = &ovl1_outproc4;
-		outproc11 = &ovl1_outproc5;
-		postmask0 = &postmask0;
-		postmask1 = &postmask1;
-		resizer0 = &mdp_rsz0;
-		resizer1 = &mdp_rsz1;
-		resizer2 = &ovl0_rsz0;
-		resizer4 = &ovl1_rsz0;
-		spmi0 = &spmi0;
-		spmi1 = &spmi1;
-		tdshp0 = &tdshp0;
-		tdshp1 = &tdshp1;
 	};
 
 	cpus {
@@ -3339,6 +3258,7 @@
 				power-domains = <&hpm_hwv MT8196_POWER_DOMAIN_OVL0_DORMANT>;
 				mediatek,larb = <&smi_larb0>;
 				trigger-sources = <&ovl0_mutex 0>;
+				status = "disabled";
 			};
 
 			ovl0_exdma1: dma-controller@40000 {
@@ -3349,6 +3269,7 @@
 				power-domains = <&hpm_hwv MT8196_POWER_DOMAIN_OVL0_DORMANT>;
 				mediatek,larb = <&smi_larb0>;
 				trigger-sources = <&ovl0_mutex 1>;
+				status = "disabled";
 			};
 
 			ovl0_exdma2: dma-controller@50000 {
@@ -4187,6 +4108,28 @@
 				clocks = <&ovlsys1 CLK_OVL1_OVL_MUTEX0>;
 				#trigger-source-cells = <1>;
 				mediatek,gce-events = <CMDQ_EVENT_DISP1_STREAM_DONE_ENG_EVENT(2)>;
+			};
+
+			ovl1_exdma0: dma-controller@30000 {
+				compatible = "mediatek,mt8196-disp-exdma";
+				reg = <0 0x30000 0 0x1000>;
+				#dma-cells = <1>;
+				clocks = <&ovlsys1 CLK_OVL1_OVL_EXDMA0>;
+				power-domains = <&hpm_hwv MT8196_POWER_DOMAIN_OVL1_DORMANT>;
+				trigger-sources = <&ovl1_mutex 0>;
+				mediatek,larb = <&smi_larb34>;
+				status = "disabled";
+			};
+
+			ovl1_exdma1: dma-controller@40000 {
+				compatible = "mediatek,mt8196-disp-exdma";
+				reg = <0 0x40000 0 0x1000>;
+				#dma-cells = <1>;
+				clocks = <&ovlsys1 CLK_OVL1_OVL_EXDMA1>;
+				power-domains = <&hpm_hwv MT8196_POWER_DOMAIN_OVL1_DORMANT>;
+				trigger-sources = <&ovl1_mutex 0>;
+				mediatek,larb = <&smi_larb34>;
+				status = "disabled";
 			};
 
 			ovl1_exdma2: dma-controller@50000 {
