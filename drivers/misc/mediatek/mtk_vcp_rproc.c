@@ -1240,7 +1240,7 @@ static int vcp_send_ipi(struct platform_device *pdev, u32 id, const void *buf,
 	if (!vcp || !vcp->ipi_dev)
 		return -EINVAL;
 
-	return vcp_mbox_send(vcp->ipi_dev, id, buf, len, wait);
+	return vcp_mbox_send(vcp->ipi_dev, id, (void*)buf, len, wait);
 }
 
 static struct mtk_rpmsg_info mtk_vcp_rpmsg_info = {
