@@ -316,6 +316,7 @@ struct mtk_dp_phy_pdata {
 	u8 ana_cktx_imp;
 	struct mtk_dp_phya_imp_sel ana_lanes_imp;
 	bool force_power;
+	bool broken_4lanes;
 	u8 ana_lanes_conf[MTK_DP_PHY_MAX_LANES];
 	u8 num_ana_lanes_conf;
 	u8 ana_lanes_conf_mask;
@@ -360,6 +361,18 @@ static int mtk_dp_phy_set_analog_calibration_params(struct mtk_dp_phy *dp_phy)
 				 FIELD_PREP(CKM_PT0_CKTX_IMPSEL, dp_phy->ana_cktx_imp));
 	if (ret)
 		return ret;
+
+	if (pdata->broken_4lanes) {
+		ret = regmap_set_bits(dp_phy->regmap,
+				pdata->off_ana_glb + 0x614, BIT(0));
+		if (ret)
+			return ret;
+
+		ret = regmap_clear_bits(dp_phy->regmap,
+					pdata->off_ana_glb + 0x700, BIT(20));
+		if (ret)
+			return ret;
+	}
 
 	for (i = 0; i < MTK_DP_PHY_MAX_LANES; i++) {
 		struct mtk_dp_phya_imp_sel *ana_imp = &dp_phy->ana_impsel[i];
@@ -1116,6 +1129,7 @@ static const struct mtk_dp_phy_pdata mt8196_dp_phy_data = {
 		.nmos = 8,
 	},
 	.force_power = true,
+	.broken_4lanes = true,
 	.ana_lanes_conf = {
 		[0] = XTP_LN_DATA_EN_EXT_SEL,
 		[1] = XTP_LN_DATA_EN_EXT_SEL,
