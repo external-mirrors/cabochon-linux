@@ -598,7 +598,8 @@ static int mtk_dp_phy_power_on(struct phy *phy)
 		ret = regmap_update_bits(dp_phy->regmap,
 					 pdata->off_dig_glb + regs_dig[DP_PHYD_PLL_CTL_0],
 					 PHYD_DIG_FORCE_PWR_STATE_VAL,
-					 PHYD_PWR_CKM_TXPLL_EN);
+					 FIELD_PREP(PHYD_DIG_FORCE_PWR_STATE_VAL,
+						    PHYD_PWR_CKM_TXPLL_EN));
 		if (ret)
 			return ret;
 
