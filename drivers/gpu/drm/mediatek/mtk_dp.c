@@ -2681,8 +2681,8 @@ static void mtk_dp_oob_hpd_notify(struct drm_bridge *bridge,
 			   HPD_OVERRIDE_EN_DP_TRANS_P0_MASK);
 
 	mtk_dp_update_bits(mtk_dp, MTK_DP_TRANS_P0_3414,
-			   plugged_in ? HPD_OVERRIDE_EN_DP_TRANS_P0_MASK : 0,
-			   HPD_OVERRIDE_EN_DP_TRANS_P0_MASK);
+			   plugged_in ? HPD_SET_EN_DP_TRANS_P0_MASK : 0,
+			   HPD_SET_EN_DP_TRANS_P0_MASK);
 
 	/* Force HPD interrupt status to reuse the normal (dis)connect logic */
 	mtk_dp_write(mtk_dp, MTK_DP_TRANS_SW_IRQ_FORCE,
